@@ -1,11 +1,18 @@
 pragma Singleton
 import QtQuick
+import QtCore
 
 QtObject {
-  readonly property color paper: "#f6f3eb"
-  readonly property color ink: "#21221e"
-  readonly property color muted: "#66655c"
-  readonly property color rule: "#dedbd1"
+  property Settings preferences: Settings {
+    id: appearance
+    category: "Appearance"
+    property bool dark: false
+  }
+  property alias dark: appearance.dark
+  readonly property color paper: dark ? "#20211f" : "#f6f3eb"
+  readonly property color ink: dark ? "#eeeae1" : "#21221e"
+  readonly property color muted: dark ? "#b9b7ae" : "#66655c"
+  readonly property color rule: dark ? "#343633" : "#dedbd1"
   readonly property string serif: "Bitstream Charter"
   readonly property string mono: "Liberation Mono"
   readonly property int small: 12

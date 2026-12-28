@@ -15,6 +15,7 @@ target_include_directories(journal PRIVATE src src/core src/models)
 set(journal_qml_files
     qml/Main.qml
     qml/WritingPage.qml
+    qml/FindPage.qml
     qml/NotebookSidebar.qml
     qml/MarkdownPreview.qml
     qml/Theme.qml

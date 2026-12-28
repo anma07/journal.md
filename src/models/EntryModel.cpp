@@ -245,3 +245,29 @@ bool EntryModel::canExport(QUrl target) const
     const auto parent = file.dir().canonicalPath();
     return !file.isSymLink() && !parent.isEmpty() && parent != m_folder && parent != m_trash;
 }
+
+// Build a temporary snapshot only while the search dialog is open. Read the
+// current draft directly so searching never requires a save or resets undo.
+QVariantList EntryModel::searchEntries() const
+{
+    QVariantList results;
+    for (int i = 0; i < m_entries.size(); ++i) {
+        const auto &entry = m_entries.at(i);
+        EntryDocument document;
+        QString error;
+        if (i == m_current)
+            document = m_doc;
+        else
+            error = EntryStore::load(QDir(m_folder).filePath(entry.fileName), document);
+
+        const auto &metadata = error.isEmpty() ? document.entry : entry;
+        results.append(QVariantMap{
+            {"row", i},
+            {"title", metadata.title},
+            {"day", metadata.created.toLocalTime().date().toString(Qt::ISODate)},
+            {"body", document.text},
+            {"error", error}
+        });
+    }
+    return results;
+}

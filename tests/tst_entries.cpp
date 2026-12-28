@@ -41,6 +41,23 @@ private slots:
         QCOMPARE(reopened.deleted().size(), 0);
     }
 
+    void searchSnapshot()
+    {
+        EntryModel pages;
+        pages.openNotebook(root);
+        QVERIFY(pages.newPage("First", "Saved text"));
+        QVERIFY(pages.newPage("Second", "Original"));
+        pages.edit("Renamed", "Pending draft");
+        const auto entries = pages.searchEntries();
+        QCOMPARE(entries.first().toMap()["title"].toString(), "Renamed");
+        QCOMPARE(entries.first().toMap()["body"].toString(), "Pending draft");
+        QCOMPARE(entries.first().toMap()["day"].toString(), QDate::currentDate().toString(Qt::ISODate));
+        QCOMPARE(entries.at(1).toMap()["body"].toString(), "Saved text");
+        QCOMPARE(pages.status(), "Unsaved");
+        pages.removeCurrent();
+        QCOMPARE(pages.searchEntries().size(), entries.size() - 1);
+    }
+
     void metadata()
     {
         const auto path = folder + "/external.md";

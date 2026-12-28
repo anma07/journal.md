@@ -20,6 +20,23 @@ Start typing in an empty notebook or use **New page** (Ctrl+N). Each page is a U
 - **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Existing links in imported or exported Markdown are left as written.
 - Files without supported front matter are reported and left untouched. Reopen the notebook to rescan after external edits.
 
+## Navigation and appearance
+
+Search is local to the open notebook. It checks titles and Markdown text, including the active draft. Use the arrow keys and Enter to open a result. The calendar marks days with entries, using the same local creation dates as the sidebar. Select a day to filter the results or choose **All dates** to clear the filter.
+
+Choose **Menu → Navigate & view** in the editor. The library also has a theme switch. The light or dark preference is saved on this device.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+F | Search the notebook |
+| Ctrl+Shift+C | Open the calendar |
+| Ctrl+Shift+L | Switch light and dark themes |
+| F11 | Toggle focus mode |
+| Escape | Close search, exit focus mode or return to the library |
+| Ctrl+N | New notebook in the library or new page in the editor |
+| Ctrl+O | Open a notebook in the library or import Markdown in the editor |
+| Ctrl+E | Toggle Markdown preview |
+
 ## Images
 
 In the writing area, choose **Menu → Insert image**, paste with Ctrl+V, or drop local files. PNG, JPEG, GIF, WebP and BMP files are copied unchanged. Clipboard pixels are saved as PNG. Use Ctrl+E to preview the images.

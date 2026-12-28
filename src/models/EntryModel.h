@@ -31,6 +31,7 @@ public:
     QString status() const;
     QStringList deleted() const;
 
+    Q_INVOKABLE QVariantList searchEntries() const;
     Q_INVOKABLE void openNotebook(QUrl location);
     Q_INVOKABLE bool selectPage(int row);
     Q_INVOKABLE bool newPage(QString title, QString body);

@@ -13,6 +13,20 @@ Window {
   title: Qt.application.name
   color: Theme.paper
 
+  palette.window: Theme.paper
+  palette.windowText: Theme.ink
+  palette.text: Theme.ink
+  palette.base: Theme.paper
+  palette.button: Theme.rule
+  palette.buttonText: Theme.ink
+  palette.placeholderText: Theme.muted
+  palette.highlight: Theme.dark ? "#545c52" : "#d7dfcd"
+  palette.highlightedText: Theme.ink
+
+  Shortcut { sequence: "Ctrl+Shift+L"; onActivated: Theme.dark = !Theme.dark }
+  Shortcut { sequence: "Ctrl+N"; enabled: !root.opened && !details.visible; onActivated: parentFolder.open() }
+  Shortcut { sequence: "Ctrl+O"; enabled: !root.opened && !details.visible; onActivated: openFolder.open() }
+
   property var opened: null
   onClosing: (event) => {
     if (writer.item)
@@ -183,6 +197,7 @@ Window {
       Row {
         anchors.right: parent.right
         spacing: Theme.unit
+        Link { text: Theme.dark ? "Light" : "Dark"; onClicked: Theme.dark = !Theme.dark }
         Link { text: "Open…"; onClicked: openFolder.open() }
         Link { text: "+ New"; onClicked: parentFolder.open() }
       }

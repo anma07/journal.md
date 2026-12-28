@@ -6,6 +6,7 @@ import QtQuick.Controls as Controls
 FocusScope {
   id: page
   required property var notebook
+  property bool focusedWriting: false
   property bool reading: false
   property bool sidebarOpen: !compact
   readonly property bool compact: width < 740
@@ -178,13 +179,27 @@ FocusScope {
       editor.forceActiveFocus()
   }
 
-  Shortcut { sequence: "Ctrl+E"; onActivated: page.toggleMode() }
-  Shortcut { sequence: "Escape"; onActivated: page.leave() }
+  Shortcut { sequence: "Ctrl+E"; enabled: !finder.visible; onActivated: page.toggleMode() }
+  FindPage { id: finder; pages: pageModel }
 
-  Shortcut { sequence: "Ctrl+O"; onActivated: importer.open() }
-  Shortcut { sequence: "Ctrl+S"; onActivated: page.flush() }
-  Shortcut { sequence: "Ctrl+Shift+S"; onActivated: exporter.open() }
-  Shortcut { sequence: "Ctrl+N"; onActivated: pageModel.newPage("", "") }
+  Shortcut { sequence: "Ctrl+F"; enabled: !finder.visible; onActivated: finder.show(false) }
+  Shortcut { sequence: "Ctrl+Shift+C"; enabled: !finder.visible; onActivated: finder.show(true) }
+  Shortcut { sequence: "F11"; enabled: !finder.visible; onActivated: page.focusedWriting = !page.focusedWriting }
+  Shortcut {
+    sequence: "Escape"
+    enabled: !finder.visible && !menu.visible && !trash.visible
+    onActivated: {
+      if (page.focusedWriting)
+        page.focusedWriting = false
+      else
+        page.leave()
+    }
+  }
+
+  Shortcut { sequence: "Ctrl+O"; enabled: !finder.visible; onActivated: importer.open() }
+  Shortcut { sequence: "Ctrl+S"; enabled: !finder.visible; onActivated: page.flush() }
+  Shortcut { sequence: "Ctrl+Shift+S"; enabled: !finder.visible; onActivated: exporter.open() }
+  Shortcut { sequence: "Ctrl+N"; enabled: !finder.visible; onActivated: pageModel.newPage("", "") }
   Shortcut { sequence: "Ctrl+B"; enabled: editor.activeFocus; onActivated: page.format("**") }
   Shortcut { sequence: "Ctrl+I"; enabled: editor.activeFocus; onActivated: page.format("*") }
   Shortcut { sequence: "Ctrl+1"; enabled: editor.activeFocus; onActivated: page.format("# ") }
@@ -212,27 +227,45 @@ FocusScope {
 
   Action {
     id: library
+    visible: !page.focusedWriting
     x: Theme.gap
     text: "← Notebooks"
     onTriggered: page.leave()
   }
   Action {
+    visible: !page.focusedWriting
     anchors.left: library.right
     anchors.leftMargin: Theme.gap
     text: page.sidebarOpen ? (page.compact ? "Close" : "Hide pages") : "Pages"
     onTriggered: page.sidebarOpen = !page.sidebarOpen
   }
   Action {
+    anchors.horizontalCenter: parent.horizontalCenter
+    visible: !page.focusedWriting && page.width >= 590
+    text: "Search"
+    onTriggered: finder.show(false)
+  }
+  Action {
     id: commands
     anchors.right: mode.left
     anchors.rightMargin: Theme.gap
-    visible: scroll.visible
+    visible: scroll.visible && !page.focusedWriting
     text: "Menu"
     onTriggered: menu.open()
     Controls.Menu {
       id: menu
       y: commands.height
       x: commands.width - width
+      Controls.Menu {
+        title: "Navigate & view"
+        Controls.MenuItem { text: "Search    Ctrl+F"; onTriggered: finder.show(false) }
+        Controls.MenuItem { text: "Calendar    Ctrl+Shift+C"; onTriggered: finder.show(true) }
+        Controls.MenuItem { text: "Focus mode    F11"; onTriggered: page.focusedWriting = true }
+        Controls.MenuItem {
+          text: (Theme.dark ? "Light" : "Dark") + " theme    Ctrl+Shift+L"
+          onTriggered: Theme.dark = !Theme.dark
+        }
+      }
       Controls.MenuItem { text: "New page    Ctrl+N"; onTriggered: pageModel.newPage("", "") }
       Controls.MenuItem { text: "Save    Ctrl+S"; onTriggered: page.flush() }
       Controls.MenuItem { text: "Save as new page"; onTriggered: pageModel.saveCopy() }
@@ -270,10 +303,17 @@ FocusScope {
     id: mode
     anchors.right: parent.right
     anchors.rightMargin: Theme.gap
-    text: page.reading ? "Edit" : "Preview"
-    onTriggered: page.toggleMode()
+    text: page.focusedWriting ? "Exit focus" : page.reading ? "Edit" : "Preview"
+    color: page.focusedWriting ? Theme.muted : Theme.ink
+    onTriggered: {
+      if (page.focusedWriting)
+        page.focusedWriting = false
+      else
+        page.toggleMode()
+    }
   }
   Rectangle {
+    visible: !page.focusedWriting
     y: library.height
     height: 1
     width: parent.width
@@ -284,7 +324,7 @@ FocusScope {
     id: sidebar
     anchors.top: library.bottom
     anchors.bottom: parent.bottom
-    visible: page.sidebarOpen
+    visible: page.sidebarOpen && !page.focusedWriting
     width: page.compact ? page.width : 278
     notebook: page.notebook
     pages: pageModel
@@ -298,7 +338,7 @@ FocusScope {
     anchors.top: library.bottom
     anchors.topMargin: 1
     anchors.bottom: status.top
-    visible: !page.compact || !page.sidebarOpen
+    visible: !page.compact || !sidebar.visible
     readonly property int offset: sidebar.visible && !page.compact ? sidebar.width : 0
     width: Math.min(640, page.width - offset - Theme.gap * 2)
     x: offset + (page.width - offset - width) / 2
@@ -404,7 +444,7 @@ FocusScope {
 
   Row {
     id: status
-    visible: scroll.visible
+    visible: scroll.visible && (!page.focusedWriting || pageModel.saveFailed)
     anchors.right: parent.right
     anchors.rightMargin: Theme.gap
     anchors.bottom: parent.bottom
