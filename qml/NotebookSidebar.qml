@@ -1,0 +1,95 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+Rectangle {
+  id: sidebar
+  required property var notebook
+  required property ListModel pages
+  required property int current
+  signal selected(int pageIndex)
+  signal addPage()
+  color: Theme.rule
+
+  component Link: Text {
+    id: link
+    signal clicked()
+    height: 34
+    verticalAlignment: Text.AlignVCenter
+    textFormat: Text.PlainText
+    font.family: Theme.mono
+    font.pixelSize: 14
+    color: Theme.ink
+    font.underline: activeFocus || hover.hovered
+    activeFocusOnTab: visible
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: clicked()
+    Keys.onReturnPressed: clicked()
+    Keys.onSpacePressed: clicked()
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { onTapped: link.clicked() }
+  }
+
+  Row {
+    id: notebookHeader
+    x: Theme.unit * 2
+    y: Theme.gap
+    spacing: Theme.unit
+    NotebookIcon { tint: sidebar.notebook.tint ?? Theme.muted }
+    Text {
+      text: sidebar.notebook.name ?? ""
+      font.family: Theme.serif
+      font.pixelSize: Theme.title
+      color: Theme.ink
+    }
+  }
+
+  ListView {
+    anchors.fill: parent
+    anchors.margins: Theme.unit * 2
+    anchors.topMargin: notebookHeader.y + notebookHeader.height + Theme.gap
+    clip: true
+    model: sidebar.pages
+    currentIndex: sidebar.current
+    boundsBehavior: Flickable.StopAtBounds
+    delegate: Link {
+      id: row
+      required property int index
+      required property string title
+      required property string date
+      width: ListView.view.width
+      height: Theme.gap * 1.75
+      leftPadding: Theme.unit
+      rightPadding: stamp.width + Theme.unit
+      text: title.trim() || "Untitled"
+      elide: Text.ElideRight
+      font.family: Theme.serif
+      font.pixelSize: 17
+      font.bold: ListView.isCurrentItem
+      onClicked: sidebar.selected(index)
+      Rectangle {
+        visible: row.ListView.isCurrentItem
+        width: 3
+        height: 18
+        anchors.verticalCenter: parent.verticalCenter
+        color: sidebar.notebook.tint ?? Theme.ink
+      }
+      Text {
+        id: stamp
+        x: Math.min(row.implicitWidth - width,
+                    row.width - width)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "[" + row.date + "]"
+        font.family: Theme.mono
+        font.pixelSize: Theme.small
+        color: Theme.muted
+      }
+    }
+    footer: Link {
+      width: ListView.view.width
+      leftPadding: Theme.unit
+      text: "+ New page"
+      onClicked: sidebar.addPage()
+    }
+  }
+}
