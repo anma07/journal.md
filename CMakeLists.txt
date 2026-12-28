@@ -8,7 +8,7 @@ qt_add_executable(journal src/main.cpp)
 target_compile_features(journal PRIVATE cxx_std_20)
 set_target_properties(journal PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(journal PRIVATE Qt6::Quick)
-target_include_directories(journal PRIVATE src)
+target_include_directories(journal PRIVATE src src/core src/models)
 
 set(journal_qml_files
     qml/Main.qml
@@ -26,6 +26,24 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(journal
     SOURCES src/MarkdownFiles.h src/MarkdownFiles.cpp src/EditorCommands.h
+        src/core/JournalController.h src/core/JournalController.cpp src/core/Notebook.h
+        src/models/NotebookModel.h src/models/NotebookModel.cpp
+        src/storage/NotebookStore.h src/storage/NotebookStore.cpp
     URI Journal
     QML_FILES ${journal_qml_files}
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_notebooks
+        tests/tst_notebooks.cpp
+        src/core/JournalController.cpp
+        src/models/NotebookModel.cpp
+        src/storage/NotebookStore.cpp
+    )
+    target_include_directories(tst_notebooks PRIVATE src)
+    target_compile_features(tst_notebooks PRIVATE cxx_std_20)
+    target_link_libraries(tst_notebooks PRIVATE Qt6::Quick Qt6::Test)
+    add_test(NAME notebooks COMMAND tst_notebooks)
+endif()

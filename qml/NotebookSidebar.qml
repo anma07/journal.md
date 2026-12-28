@@ -38,6 +38,9 @@ Rectangle {
     NotebookIcon { tint: sidebar.notebook.tint ?? Theme.muted }
     Text {
       text: sidebar.notebook.name ?? ""
+      width: sidebar.width - 72
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
       font.family: Theme.serif
       font.pixelSize: Theme.title
       color: Theme.ink

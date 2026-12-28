@@ -1,90 +1,193 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 
 Window {
   id: root
   width: 900
   height: 740
   minimumWidth: 380
-  minimumHeight: 360
+  minimumHeight: 400
   visible: true
   title: Qt.application.name
   color: Theme.paper
 
-  readonly property int margin: Math.min(72, Math.round(width * 0.065))
-  readonly property var notebooks: [
-    { name: "Daybook", date: "28 Dec 2026", tint: "#c45c43" },
-    { name: "Field notes", date: "24 Dec 2026", tint: "#688468" },
-    { name: "Loose ends", date: "18 Dec 2026", tint: "#536fa3" },
-    { name: "Morning pages", date: "12 Dec 2026", tint: "#d29a37" },
-    { name: "Reading log", date: "03 Dec 2026", tint: "#a96578" },
-    { name: "After hours", date: "29 Nov 2026", tint: "#545158" },
-    { name: "The long way", date: "16 Nov 2026", tint: "#47878b" },
-    { name: "Small things", date: "08 Nov 2026", tint: "#926b4b" }
-  ]
+  property var opened: null
+  // The editor prototype keeps drafts separate even for copies with the same UUID.
+  readonly property var sessions: ({})
 
-  property int opened: -1
-  property var drafts: [
-    "It was still dark when I put the kettle on. The kitchen window had fogged up, except for a small circle where the latch meets the glass.\n\n## On the walk home\n\nI took the long way past the old cinema. Someone had painted the shutters a deep, almost black **green**.\n\n- Go back with the film camera\n- Pick up the prints from Saturday\n\n*An ordinary Monday, worth keeping.*",
-    "## By the river\n\nTwo kingfishers on the same wire.",
-    "- Mend the blue shirt\n- Finish the letter to Mira",
-    "The first page is always the slowest.",
-    "## In the margins\n\nA pencilled question mark in a secondhand book.",
-    "The last train rattled the window at eleven.",
-    "## Hill road\n\nThree bends beyond the tea shop, the fog lifted.",
-    "- A pear wrapped in newspaper\n- The smell of wet stone"
-  ]
+  JournalController {
+    id: journal
+    onOpened: (location, id, name, tint) => {
+      const key = location.toString() + "|" + id
+      if (!root.sessions[key])
+        root.sessions[key] = { current: 0, pages: [] }
+      root.opened = { name, tint, session: root.sessions[key] }
+    }
+    onSettingsFailed: root.report("Notebook opened, but the recent list could not be saved.")
+  }
 
-  readonly property var sampleTitles: [
-    "The walk home", "Kingfishers", "Little errands", "First light",
-    "Pencilled notes", "Last train", "Hill road", "A pear"
-  ]
-  readonly property var sessions: drafts.map((body, i) => ({
-    current: 0,
-    pages: [
-      { title: sampleTitles[i], body: body, date: notebooks[i].date },
-      { title: "Fragments", body: "", date: "02 Nov 2026" },
-      { title: "Ideas", body: "", date: "28 Oct 2026" }
-    ]
-  }))
+  function report(message: string) {
+    if (message) {
+      failure.text = message
+      failure.open()
+    }
+  }
 
-  function openNotebook(index: int) {
-    if (index < 0)
-      return
-    library.currentIndex = index
-    opened = index
+  MessageDialog { id: failure; title: "Notebook error" }
+  FolderDialog {
+    id: openFolder
+    title: "Open a folder containing notebook.json"
+    onAccepted: root.report(journal.openNotebook(selectedFolder))
+  }
+  FolderDialog {
+    id: parentFolder
+    title: "Choose where to create a new notebook folder"
+    onAccepted: details.show(selectedFolder, "", "#c45c43")
+  }
+
+  Controls.Dialog {
+    id: details
+    property url location
+    property bool creating
+    property color tint
+    anchors.centerIn: parent
+    width: Math.min(400, root.width - Theme.gap)
+    modal: true
+    title: creating ? "New notebook" : "Edit notebook"
+
+    function show(folder: url, name: string, color: color) {
+      creating = !name
+      location = folder
+      field.text = name
+      tint = color
+      problem.text = ""
+      open()
+      field.forceActiveFocus()
+      field.selectAll()
+    }
+
+    function submit() {
+      const error = creating
+        ? journal.createNotebook(location, field.text, tint)
+        : journal.editNotebook(location, field.text, tint)
+      if (error)
+        problem.text = error
+      else
+        close()
+    }
+
+    contentItem: Column {
+      spacing: Theme.unit * 2
+      Controls.TextField {
+        id: field
+        width: parent.width
+        placeholderText: "Notebook name"
+        Accessible.name: placeholderText
+        onAccepted: details.submit()
+      }
+      Controls.Label {
+        width: parent.width
+        elide: Text.ElideMiddle
+        textFormat: Text.PlainText
+        text: (details.creating ? "Create in " : "Folder stays at ") + details.location
+      }
+      Row {
+        spacing: Theme.unit
+        Repeater {
+          model: ["#c45c43", "#688468", "#536fa3", "#d29a37", "#a96578", "#545158", "#47878b"]
+          Controls.AbstractButton {
+            id: swatch
+            required property string modelData
+            width: 32
+            height: 38
+            Accessible.name: "Colour " + modelData
+            Accessible.checked: Qt.colorEqual(details.tint, modelData)
+            onClicked: details.tint = modelData
+            background: Rectangle {
+              color: "transparent"
+              border.width: swatch.visualFocus || Qt.colorEqual(details.tint, swatch.modelData) ? 2 : 0
+              border.color: swatch.palette.text
+              NotebookIcon { anchors.centerIn: parent; tint: swatch.modelData }
+            }
+          }
+        }
+      }
+      Controls.Label {
+        id: problem
+        width: parent.width
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        visible: text.length > 0
+      }
+      Row {
+        spacing: Theme.unit
+        Controls.Button {
+          text: details.creating ? "Create" : "Save"
+          enabled: field.text.trim().length > 0
+          onClicked: details.submit()
+        }
+        Controls.Button { text: "Cancel"; onClicked: details.close() }
+      }
+    }
   }
 
   Loader {
     anchors.fill: parent
-    active: root.opened >= 0
+    active: root.opened !== null
     focus: active
     sourceComponent: WritingPage {
-      readonly property int draftIndex: root.opened
-      notebook: root.notebooks[draftIndex] ?? {}
-      Component.onCompleted: loadNotebook(root.sessions[draftIndex])
+      notebook: root.opened ?? {}
+      Component.onCompleted: loadNotebook(notebook.session)
       onBack: {
-        root.opened = -1
+        root.opened = null
         library.forceActiveFocus(Qt.TabFocusReason)
       }
     }
   }
 
+  component Link: Controls.AbstractButton {
+    id: link
+    implicitWidth: caption.implicitWidth + Theme.unit
+    implicitHeight: 40
+    contentItem: Text {
+      id: caption
+      text: link.text
+      font.family: Theme.mono
+      font.pixelSize: 14
+      color: Theme.ink
+      font.underline: link.visualFocus || link.hovered
+      verticalAlignment: Text.AlignVCenter
+      horizontalAlignment: Text.AlignHCenter
+    }
+  }
+
   Column {
-    visible: root.opened < 0
     id: page
+    visible: !root.opened
     anchors.horizontalCenter: parent.horizontalCenter
-    width: Math.min(640, root.width - 2 * root.margin)
+    width: Math.min(640, root.width - 2 * Theme.gap)
     y: Theme.gap * 2
     spacing: Theme.gap
 
-    Text {
-      text: root.title
-      color: Theme.muted
-      font.family: Theme.mono
-      font.pixelSize: 16
+    Item {
+      width: parent.width
+      height: 40
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.title
+        color: Theme.muted
+        font.family: Theme.mono
+        font.pixelSize: 16
+      }
+      Row {
+        anchors.right: parent.right
+        spacing: Theme.unit
+        Link { text: "Open…"; onClicked: openFolder.open() }
+        Link { text: "+ New"; onClicked: parentFolder.open() }
+      }
     }
-
     Text {
       text: "Notebooks"
       color: Theme.ink
@@ -92,63 +195,81 @@ Window {
       font.pixelSize: 42
       font.letterSpacing: -1
     }
-
+    Text {
+      visible: library.count === 0
+      text: "Create a notebook or open an existing notebook folder."
+      width: parent.width
+      wrapMode: Text.Wrap
+      font.family: Theme.serif
+      font.pixelSize: 19
+      color: Theme.muted
+    }
     ListView {
       id: library
-      currentIndex: -1
-      Keys.onReturnPressed: root.openNotebook(currentIndex)
-      Keys.onEnterPressed: root.openNotebook(currentIndex)
       width: page.width
-      height: root.height - page.y - y - Theme.gap
+      height: Math.max(0, root.height - page.y - y - Theme.gap)
       clip: true
       focus: true
       boundsBehavior: Flickable.StopAtBounds
-      model: root.notebooks
+      model: journal.notebooks
       delegate: Item {
         id: entry
-        required property var modelData
-        required property int index
-        Rectangle {
-          anchors.fill: parent
-          color: Theme.rule
-          opacity: entry.ListView.isCurrentItem ? 0.55 : 0.3
-          visible: hover.hovered || entry.ListView.isCurrentItem
-        }
-        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.openNotebook(entry.index) }
+        required property url location
+        required property string name
+        required property color tint
+        required property bool available
         width: ListView.view.width
-        height: Theme.unit * 8
-
-        Rectangle {
-          width: parent.width
-          height: 1
-          color: Theme.rule
+        height: Theme.unit * 9
+        function openBook() { root.report(journal.openNotebook(location)) }
+        Keys.onReturnPressed: openBook()
+        Keys.onEnterPressed: openBook()
+        Rectangle { width: parent.width; height: 1; color: Theme.rule }
+        Controls.AbstractButton {
+          id: openButton
+          anchors.left: parent.left
+          anchors.right: edit.left
+          height: parent.height
+          Accessible.name: "Open " + entry.name
+          onClicked: entry.openBook()
+          NotebookIcon {
+            id: icon
+            anchors.verticalCenter: parent.verticalCenter
+            tint: entry.tint
+          }
+          Column {
+            anchors.verticalCenter: parent.verticalCenter
+            x: icon.width + Theme.unit * 2
+            width: parent.width - x - Theme.unit
+            spacing: 3
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: entry.name
+              elide: Text.ElideRight
+              font.family: Theme.serif
+              font.pixelSize: Theme.title
+              color: Theme.ink
+              font.underline: openButton.hovered || openButton.visualFocus
+                              || (library.activeFocus && entry.ListView.isCurrentItem)
+            }
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: (entry.available ? "" : "Unavailable · ") + entry.location
+              elide: Text.ElideMiddle
+              font.family: Theme.mono
+              font.pixelSize: Theme.small
+              color: Theme.muted
+            }
+          }
         }
-        NotebookIcon {
-          id: icon
-          anchors.verticalCenter: parent.verticalCenter
-          tint: entry.modelData.tint
-        }
-        Text {
-          anchors.left: icon.right
-          anchors.leftMargin: Theme.unit * 2
-          anchors.right: date.left
-          anchors.rightMargin: Theme.unit
-          anchors.verticalCenter: parent.verticalCenter
-          text: entry.modelData.name
-          color: Theme.ink
-          font.family: Theme.serif
-          font.pixelSize: Theme.title
-          elide: Text.ElideRight
-        }
-        Text {
-          id: date
+        Link {
+          id: edit
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          text: entry.modelData.date
-          color: Theme.muted
-          font.family: Theme.mono
-          font.pixelSize: Theme.small
+          visible: entry.available
+          text: "Edit"
+          onClicked: details.show(entry.location, entry.name, entry.tint)
         }
       }
     }

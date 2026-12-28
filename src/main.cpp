@@ -6,6 +6,7 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    app.setOrganizationName("journal.md");
     app.setApplicationName("journal.md");
 
     QQmlApplicationEngine engine;

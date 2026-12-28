@@ -18,6 +18,10 @@ FocusScope {
 
   function loadNotebook(data: var) {
     session = data
+    if (!data.pages.length) {
+      addPage("", "", "")
+      return
+    }
     pageModel.append(data.pages)
     selectPage(data.current)
   }
@@ -319,7 +323,7 @@ FocusScope {
     height: Theme.gap * 1.6
     spacing: Theme.gap
     Text {
-      text: confirmation.running ? "Markdown exported" : "Draft clears on quit"
+      text: confirmation.running ? "Markdown exported" : "Draft only · Export to keep"
       font.family: Theme.mono
       font.pixelSize: Theme.small
       color: Theme.muted
