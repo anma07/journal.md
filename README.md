@@ -17,8 +17,14 @@ Start typing in an empty notebook or use **New page** (Ctrl+N). Each page is a U
 - Ctrl+S saves. The editor also saves after 1.5 seconds of inactivity, when switching pages, and on exit.
 - **Delete page** moves the file into the notebook’s `.trash/` directory. Choose **Restore page** and select an entry to recover it. Attachments are left alone.
 - If the file changes externally, saving stops and keeps your draft open. **Save as new page** copies the current title and body into a new entry. You can also export the body elsewhere before discarding edits.
-- **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Image links are not copied or rewritten.
+- **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Existing links in imported or exported Markdown are left as written.
 - Files without supported front matter are reported and left untouched. Reopen the notebook to rescan after external edits.
+
+## Images
+
+In the writing area, choose **Menu → Insert image**, paste with Ctrl+V, or drop local files. PNG, JPEG, GIF, WebP and BMP files are copied unchanged. Clipboard pixels are saved as PNG. Use Ctrl+E to preview the images.
+
+Each inserted image gets a unique filename under `attachments/`. The entry uses a relative link such as `![Image](../attachments/example.png)`. Move the entire notebook to keep links working. Exporting just the Markdown body does not bundle attachments. Undoing an insertion or deleting a page leaves its images in place.
 
 ## Build and run
 
@@ -31,7 +37,7 @@ cmake --build build
 ./build/journal
 ```
 
-Run QML lint with `cmake --build build --target journal_qmllint`. Run notebook and entry tests with `ctest --test-dir build --output-on-failure`. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
+Run QML lint with `cmake --build build --target journal_qmllint`. Run notebook, entry and image tests with `ctest --test-dir build --output-on-failure`. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
 
 ## Layout
 

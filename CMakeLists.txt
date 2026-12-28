@@ -28,6 +28,7 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(journal
     SOURCES src/MarkdownFiles.h src/MarkdownFiles.cpp src/EditorCommands.h
+        src/ImageInput.h src/ImageInput.cpp src/storage/ImageStore.h src/storage/ImageStore.cpp
         src/models/EntryModel.cpp src/models/EntryModel.h src/storage/EntryStore.cpp src/storage/EntryStore.h
         src/core/JournalController.h src/core/JournalController.cpp src/core/Notebook.h
         src/models/NotebookModel.h src/models/NotebookModel.cpp
@@ -54,4 +55,9 @@ if(BUILD_TESTING)
     target_compile_features(tst_entries PRIVATE cxx_std_20)
     target_link_libraries(tst_entries PRIVATE Qt6::Quick Qt6::Test PkgConfig::Yaml)
     add_test(NAME entries COMMAND tst_entries)
+    qt_add_executable(tst_images tests/tst_images.cpp src/ImageInput.cpp src/storage/ImageStore.cpp)
+    target_include_directories(tst_images PRIVATE src)
+    target_compile_features(tst_images PRIVATE cxx_std_20)
+    target_link_libraries(tst_images PRIVATE Qt6::Quick Qt6::Test)
+    add_test(NAME images COMMAND tst_images -platform offscreen)
 endif()

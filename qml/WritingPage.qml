@@ -162,17 +162,12 @@ FocusScope {
   }
   Timer { id: confirmation; interval: 2500 }
 
-  function insertImage(url: url) {
-    const path = url.toString().replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/ /g, "%20")
-    editor.insert(editor.cursorPosition, "\n\n![Image](" + path + ")\n\n")
-    editor.forceActiveFocus()
-  }
-
   FileDialog {
     id: picker
-    title: "Insert image"
+    title: "Insert images"
+    fileMode: FileDialog.OpenFiles
     nameFilters: ["Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"]
-    onAccepted: page.insertImage(selectedFile)
+    onAccepted: images.insertFiles(selectedFiles)
   }
 
   function toggleMode() {
@@ -253,6 +248,16 @@ FocusScope {
       Controls.MenuItem { text: "Export Markdown…    Ctrl+Shift+S"; onTriggered: exporter.open() }
       Controls.MenuSeparator {}
       Controls.MenuItem { text: "Insert image…"; enabled: !page.reading; onTriggered: picker.open() }
+      Controls.MenuItem {
+        text: "Paste image"
+        enabled: !page.reading
+        onTriggered: {
+          if (!images.paste()) {
+            failure.text = "Copy an image or a local image file first."
+            failure.open()
+          }
+        }
+      }
       Controls.MenuItem { text: "Heading    Ctrl+1"; enabled: !page.reading; onTriggered: page.format("# ") }
       Controls.MenuItem { text: "Bold    Ctrl+B"; enabled: !page.reading; onTriggered: page.format("**") }
       Controls.MenuItem { text: "Italic    Ctrl+I"; enabled: !page.reading; onTriggered: page.format("*") }
@@ -336,6 +341,10 @@ FocusScope {
           if (!page.loading)
             pageModel.edit(heading.text, text)
         }
+        Keys.onPressed: (event) => {
+          if (event.matches(StandardKey.Paste))
+            event.accepted = images.paste()
+        }
         textFormat: TextEdit.PlainText
         wrapMode: TextEdit.Wrap
         selectByMouse: true
@@ -351,6 +360,34 @@ FocusScope {
             scroll.contentY = top
           else if (bottom > scroll.contentY + scroll.height)
             scroll.contentY = bottom - scroll.height
+        }
+      }
+      ImageInput {
+        id: images
+        anchors.fill: parent
+        visible: !page.reading
+        base: pageModel.base
+        onInserted: (markdown, position, dropped) => {
+          const start = dropped ? editor.positionAt(position.x, position.y) : editor.selectionStart
+          const end = dropped ? start : editor.selectionEnd
+          const before = editor.text.slice(0, start)
+          const after = editor.text.slice(end)
+          const prefix = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n"
+          const suffix = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n"
+          const insertion = prefix + markdown + suffix
+          EditorCommands.replace(editor.textDocument, start, end, insertion)
+          editor.cursorPosition = start + insertion.length
+          editor.forceActiveFocus()
+        }
+        onProblem: (message) => {
+          failure.text = message
+          failure.open()
+        }
+        Rectangle {
+          anchors.fill: parent
+          visible: images.hovering
+          color: Theme.rule
+          opacity: 0.5
         }
       }
       MarkdownPreview {
