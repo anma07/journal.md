@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QQmlEngine>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QQuickTextDocument>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -12,6 +14,8 @@ class EditorCommands : public QObject
     QML_SINGLETON
 
 public:
+    Q_INVOKABLE void commitInput() { QGuiApplication::inputMethod()->commit(); }
+
     // Replace the selection as one native undo operation.
     Q_INVOKABLE void replace(QQuickTextDocument *document, int start, int end,
                              const QString &text)

@@ -9,49 +9,87 @@ FocusScope {
   property bool reading: false
   property bool sidebarOpen: !compact
   readonly property bool compact: width < 740
-  property var session
-  property int current: -1
-  property string imageBase: ""
+  property bool loading: false
   signal back()
 
-  ListModel { id: pageModel }
+  function flush(): bool {
+    EditorCommands.commitInput()
+    return pageModel.save()
+  }
 
-  function loadNotebook(data: var) {
-    session = data
-    if (!data.pages.length) {
-      addPage("", "", "")
-      return
+  function leave() {
+    if (flush())
+      back()
+  }
+
+  Component.onCompleted: pageModel.openNotebook(notebook.location)
+
+  EntryModel {
+    id: pageModel
+    onLoaded: {
+      page.loading = true
+      confirmation.stop()
+      heading.text = title
+      editor.text = pageModel.body
+      editor.cursorPosition = 0
+      scroll.contentY = 0
+      page.loading = false
+      page.reading = false
+      if (page.compact && page.width > 0)
+        page.sidebarOpen = false
+      if (!title && !pageModel.body)
+        heading.forceActiveFocus()
+      else
+        editor.forceActiveFocus()
     }
-    pageModel.append(data.pages)
-    selectPage(data.current)
+    onProblem: (message) => {
+      failure.text = message
+      failure.open()
+    }
   }
 
-  function selectPage(index: int) {
-    confirmation.stop()
-    current = index
-    session.current = index
-    const draft = pageModel.get(index)
-    imageBase = session.pages[index].base ?? ""
-    heading.text = draft.title
-    editor.text = draft.body
-    editor.cursorPosition = 0
-    scroll.contentY = 0
-    if (compact && width > 0)
-      sidebarOpen = false
-    if (reading)
-      preview.forceActiveFocus()
-    else
-      editor.forceActiveFocus()
+  Controls.Dialog {
+    id: trash
+    anchors.centerIn: parent
+    width: Math.min(page.width - Theme.gap, 420)
+    title: "Restore a deleted page"
+    modal: true
+    standardButtons: Controls.Dialog.Close
+    contentItem: ListView {
+      implicitHeight: Math.min(page.height / 2, contentHeight)
+      clip: true
+      model: pageModel.deleted
+      delegate: Controls.ItemDelegate {
+        required property int index
+        required property string modelData
+        width: ListView.view.width
+        text: modelData
+        onClicked: {
+          trash.close()
+          pageModel.recover(index)
+        }
+      }
+    }
   }
-
-  function addPage(title: string, bodyText: string, base: string) {
-    const draft = { title, body: bodyText, base, date: Qt.formatDate(new Date(), "dd MMM yyyy") }
-    session.pages.unshift(draft)
-    pageModel.insert(0, draft)
-    reading = false
-    selectPage(0)
-    if (!title)
-      heading.forceActiveFocus()
+  MessageDialog {
+    id: discard
+    title: "Leave without saving?"
+    text: "Discard your unsaved changes and return to the library? This cannot be undone."
+    buttons: MessageDialog.Discard | MessageDialog.Cancel
+    onButtonClicked: (button) => {
+      if (button === MessageDialog.Discard)
+        page.back()
+    }
+  }
+  MessageDialog {
+    id: confirmDelete
+    title: "Delete page?"
+    text: "Move this page to the notebook trash? You can restore it from the menu."
+    buttons: MessageDialog.Yes | MessageDialog.Cancel
+    onButtonClicked: (button) => {
+      if (button === MessageDialog.Yes)
+        pageModel.removeCurrent()
+    }
   }
 
   function format(marker: string) {
@@ -89,10 +127,15 @@ FocusScope {
       failure.open()
       return
     }
-    addPage(data.title, data.body, data.base.toString())
+    pageModel.newPage(data.title, data.body)
   }
 
   function exportFile(url: url) {
+    if (!pageModel.canExport(url)) {
+      failure.text = "Choose a location outside the entry and trash folders."
+      failure.open()
+      return
+    }
     const error = MarkdownFiles.write(url, editor.text)
     if (error) {
       failure.text = error
@@ -102,7 +145,7 @@ FocusScope {
     }
   }
 
-  MessageDialog { id: failure; title: "Markdown file error" }
+  MessageDialog { id: failure; title: "Journal entry" }
   FileDialog {
     id: importer
     title: "Import as a new page"
@@ -141,10 +184,12 @@ FocusScope {
   }
 
   Shortcut { sequence: "Ctrl+E"; onActivated: page.toggleMode() }
-  Shortcut { sequence: "Escape"; onActivated: page.back() }
+  Shortcut { sequence: "Escape"; onActivated: page.leave() }
 
   Shortcut { sequence: "Ctrl+O"; onActivated: importer.open() }
-  Shortcut { sequence: "Ctrl+S"; onActivated: exporter.open() }
+  Shortcut { sequence: "Ctrl+S"; onActivated: page.flush() }
+  Shortcut { sequence: "Ctrl+Shift+S"; onActivated: exporter.open() }
+  Shortcut { sequence: "Ctrl+N"; onActivated: pageModel.newPage("", "") }
   Shortcut { sequence: "Ctrl+B"; enabled: editor.activeFocus; onActivated: page.format("**") }
   Shortcut { sequence: "Ctrl+I"; enabled: editor.activeFocus; onActivated: page.format("*") }
   Shortcut { sequence: "Ctrl+1"; enabled: editor.activeFocus; onActivated: page.format("# ") }
@@ -174,7 +219,7 @@ FocusScope {
     id: library
     x: Theme.gap
     text: "← Notebooks"
-    onTriggered: page.back()
+    onTriggered: page.leave()
   }
   Action {
     anchors.left: library.right
@@ -193,8 +238,19 @@ FocusScope {
       id: menu
       y: commands.height
       x: commands.width - width
+      Controls.MenuItem { text: "New page    Ctrl+N"; onTriggered: pageModel.newPage("", "") }
+      Controls.MenuItem { text: "Save    Ctrl+S"; onTriggered: page.flush() }
+      Controls.MenuItem { text: "Save as new page"; onTriggered: pageModel.saveCopy() }
+      Controls.MenuItem {
+        text: "Discard edits and leave…"
+        visible: pageModel.saveFailed
+        height: visible ? implicitHeight : 0
+        onTriggered: discard.open()
+      }
+      Controls.MenuItem { text: "Delete page…"; enabled: pageModel.current >= 0; onTriggered: confirmDelete.open() }
+      Controls.MenuItem { text: "Restore page…"; enabled: pageModel.deleted.length > 0; onTriggered: trash.open() }
       Controls.MenuItem { text: "Import Markdown…    Ctrl+O"; onTriggered: importer.open() }
-      Controls.MenuItem { text: "Export Markdown…    Ctrl+S"; onTriggered: exporter.open() }
+      Controls.MenuItem { text: "Export Markdown…    Ctrl+Shift+S"; onTriggered: exporter.open() }
       Controls.MenuSeparator {}
       Controls.MenuItem { text: "Insert image…"; enabled: !page.reading; onTriggered: picker.open() }
       Controls.MenuItem { text: "Heading    Ctrl+1"; enabled: !page.reading; onTriggered: page.format("# ") }
@@ -227,9 +283,9 @@ FocusScope {
     width: page.compact ? page.width : 278
     notebook: page.notebook
     pages: pageModel
-    current: page.current
-    onSelected: (index) => page.selectPage(index)
-    onAddPage: page.addPage("", "", "")
+    current: pageModel.current
+    onSelected: (index) => pageModel.selectPage(index)
+    onAddPage: pageModel.newPage("", "")
   }
 
   Flickable {
@@ -243,7 +299,7 @@ FocusScope {
     x: offset + (page.width - offset - width) / 2
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    contentHeight: body.y + body.height + Theme.gap
+    contentHeight: writingArea.y + writingArea.height + Theme.gap
 
     TextInput {
       id: heading
@@ -254,10 +310,7 @@ FocusScope {
       readOnly: page.reading
       Accessible.name: "Page title"
       onAccepted: editor.forceActiveFocus()
-      onTextEdited: {
-        pageModel.setProperty(page.current, "title", text)
-        page.session.pages[page.current].title = text
-      }
+      onTextEdited: pageModel.edit(text, editor.text)
       Text {
         visible: !heading.text
         text: "Untitled"
@@ -270,7 +323,7 @@ FocusScope {
     }
 
     Item {
-      id: body
+      id: writingArea
       y: heading.y + heading.height + Theme.gap
       width: scroll.width
       height: Math.max(scroll.height - y, page.reading ? preview.height : editor.contentHeight)
@@ -280,10 +333,8 @@ FocusScope {
         anchors.fill: parent
         visible: !page.reading
         onTextChanged: {
-          if (page.current >= 0) {
-            pageModel.setProperty(page.current, "body", text)
-            page.session.pages[page.current].body = text
-          }
+          if (!page.loading)
+            pageModel.edit(heading.text, text)
         }
         textFormat: TextEdit.PlainText
         wrapMode: TextEdit.Wrap
@@ -294,7 +345,7 @@ FocusScope {
         onCursorRectangleChanged: {
           if (!visible || !activeFocus)
             return
-          const top = body.y + cursorRectangle.y
+          const top = writingArea.y + cursorRectangle.y
           const bottom = top + cursorRectangle.height
           if (top < scroll.contentY)
             scroll.contentY = top
@@ -306,7 +357,7 @@ FocusScope {
         id: preview
         width: parent.width
         visible: page.reading
-        base: page.imageBase
+        base: pageModel.base.toString()
         markdown: visible ? editor.text : ""
         Keys.onDownPressed: scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + 48))
         Keys.onUpPressed: scroll.contentY = Math.max(0, scroll.contentY - 48)
@@ -323,7 +374,7 @@ FocusScope {
     height: Theme.gap * 1.6
     spacing: Theme.gap
     Text {
-      text: confirmation.running ? "Markdown exported" : "Draft only · Export to keep"
+      text: confirmation.running ? "Markdown exported" : pageModel.status
       font.family: Theme.mono
       font.pixelSize: Theme.small
       color: Theme.muted

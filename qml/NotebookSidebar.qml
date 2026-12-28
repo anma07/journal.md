@@ -4,7 +4,7 @@ import QtQuick
 Rectangle {
   id: sidebar
   required property var notebook
-  required property ListModel pages
+  required property EntryModel pages
   required property int current
   signal selected(int pageIndex)
   signal addPage()

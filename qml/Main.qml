@@ -14,16 +14,15 @@ Window {
   color: Theme.paper
 
   property var opened: null
-  // The editor prototype keeps drafts separate even for copies with the same UUID.
-  readonly property var sessions: ({})
+  onClosing: (event) => {
+    if (writer.item)
+      event.accepted = (writer.item as WritingPage).flush()
+  }
 
   JournalController {
     id: journal
     onOpened: (location, id, name, tint) => {
-      const key = location.toString() + "|" + id
-      if (!root.sessions[key])
-        root.sessions[key] = { current: 0, pages: [] }
-      root.opened = { name, tint, session: root.sessions[key] }
+      root.opened = { name, tint, location }
     }
     onSettingsFailed: root.report("Notebook opened, but the recent list could not be saved.")
   }
@@ -134,12 +133,12 @@ Window {
   }
 
   Loader {
+    id: writer
     anchors.fill: parent
     active: root.opened !== null
     focus: active
     sourceComponent: WritingPage {
       notebook: root.opened ?? {}
-      Component.onCompleted: loadNotebook(notebook.session)
       onBack: {
         root.opened = null
         library.forceActiveFocus(Qt.TabFocusReason)

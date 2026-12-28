@@ -1,7 +1,7 @@
 # journal.md
 A minimal journaling application built around Markdown and portable notebooks.
 
-This is a personal experiment in AI-assisted development. The library manages portable notebook folders. The editor is still a prototype.
+This is a personal experiment in AI-assisted development. The library manages portable notebook folders.
 
 ## Notebooks
 
@@ -10,12 +10,20 @@ This is a personal experiment in AI-assisted development. The library manages po
 - **Edit** changes the display name and colour. The folder stays in place.
 - Recent locations are stored locally with QSettings. Open the folder again after moving it.
 
-**Pages are temporary.** Opening a notebook does not scan its entries yet. Use the editor menu to import Markdown or export the current body before quitting. Image links still point to the original files.
+## Journal entries
+
+Start typing in an empty notebook or use **New page** (Ctrl+N). Each page is a UTF-8 Markdown file in `entries/` with YAML front matter containing a UUID, a single-line title and an ISO 8601 creation timestamp. Changing the title leaves the filename and creation date intact.
+
+- Ctrl+S saves. The editor also saves after 1.5 seconds of inactivity, when switching pages, and on exit.
+- **Delete page** moves the file into the notebook’s `.trash/` directory. Choose **Restore page** and select an entry to recover it. Attachments are left alone.
+- If the file changes externally, saving stops and keeps your draft open. **Save as new page** copies the current title and body into a new entry. You can also export the body elsewhere before discarding edits.
+- **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Image links are not copied or rewritten.
+- Files without supported front matter are reported and left untouched. Reopen the notebook to rescan after external edits.
 
 ## Build and run
 
 Use a C++20 compiler, CMake 3.21 or newer, and Qt 6.5 or newer with Qt Quick
-and QML development files and runtime modules. These commands use Ninja.
+and QML development files and runtime modules, pkg-config and LibYAML development files (yaml-0.1). These commands use Ninja.
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -23,13 +31,13 @@ cmake --build build
 ./build/journal
 ```
 
-Run QML lint with `cmake --build build --target journal_qmllint`. Run notebook tests with `ctest --test-dir build --output-on-failure`. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
+Run QML lint with `cmake --build build --target journal_qmllint`. Run notebook and entry tests with `ctest --test-dir build --output-on-failure`. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
 
 ## Layout
 
 - `src/main.cpp` starts the Qt application and loads the Journal module.
 - `qml/Main.qml` defines the library and opens the writing view.
 - `src/core/` coordinates notebook actions and recent locations.
-- `src/models/` exposes the library to QML.
-- `src/storage/` validates and saves portable notebook configuration.
+- `src/models/` exposes notebooks and entries to QML.
+- `src/storage/` validates and saves portable notebook configuration and Markdown entries.
 - `CMakeLists.txt` builds one executable with embedded QML.
