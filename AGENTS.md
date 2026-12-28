@@ -11,20 +11,18 @@ A minimal, local-first desktop journaling application centred around portable no
 
 ## Technical stack
 
-- Tauri 2
-- Svelte 5 and TypeScript
-- Vite
-- Plain CSS with shared design tokens
-- Tiptap for rich Markdown editing
-- Rust for native functionality where required
+- Qt 6.5 or later with Qt Quick and QML
+- C++20
+- CMake 3.21 or later
 
 ## Development guidelines
 
-- Use 2-space indentation for frontend code.
-- Keep UI, application logic and filesystem operations separate.
+- Use 2-space indentation in QML and 4-space indentation in C++ and CMake.
+- Keep the interface in `qml/` and C++ code in `src/`.
+- Separate application logic from filesystem operations.
 - Prefer small, focused components.
 - Avoid unnecessary dependencies.
-- Use strict TypeScript types.
+- Prefer typed QML properties and signals at the C++ boundary.
 - Do not silently ignore errors.
 - Do not introduce a database without discussing the requirement.
 - Preserve existing user files and unknown metadata.
@@ -33,7 +31,7 @@ A minimal, local-first desktop journaling application centred around portable no
 ## Design guidelines
 
 - Minimal, typography-first interface.
-- Consistent spacing and colours through CSS variables.
+- Use shared QML properties for recurring spacing and colour values.
 - Avoid excessive rounded corners, shadows, gradients and decorative elements.
 - Support keyboard navigation.
 - Prioritise the writing experience.
