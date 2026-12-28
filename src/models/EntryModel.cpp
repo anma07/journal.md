@@ -61,6 +61,12 @@ void EntryModel::openNotebook(QUrl location)
     if (!save())
         return;
     const QDir root(location.toLocalFile());
+    const QFileInfo entries(root.filePath("entries"));
+    if (!location.isLocalFile() || !root.isAbsolute() || !entries.isDir()
+        || !entries.isReadable() || entries.canonicalFilePath() != entries.absoluteFilePath()) {
+        fail("Notebook entries are unavailable. Check the folder and its permissions.");
+        return;
+    }
     m_folder = root.filePath("entries");
     m_trash = root.filePath(".trash");
     refresh();
@@ -74,8 +80,9 @@ void EntryModel::refresh(QString preferred)
     auto scan = [&](const QString &folder, QList<Entry> &rows) {
         rows.clear();
         QDir dir(folder);
-        if (!dir.exists() || !dir.isReadable() || QFileInfo(folder).isSymLink()) {
-            if (folder == m_folder || dir.exists())
+        const QFileInfo info(folder);
+        if (!dir.exists() || !dir.isReadable() || info.isSymLink()) {
+            if (folder == m_folder || info.exists() || info.isSymLink())
                 warnings << "Cannot read " + folder;
             return;
         }
@@ -211,7 +218,7 @@ void EntryModel::removeCurrent()
 {
     if (!save() || m_current < 0)
         return;
-    if (!QDir(m_trash).exists() && !QDir().mkdir(m_trash)) {
+    if (QFileInfo(m_trash).isSymLink() || (!QDir(m_trash).exists() && !QDir().mkdir(m_trash))) {
         fail("Cannot create notebook trash.");
         return;
     }
@@ -243,7 +250,8 @@ bool EntryModel::canExport(QUrl target) const
 {
     const QFileInfo file(target.toLocalFile());
     const auto parent = file.dir().canonicalPath();
-    return !file.isSymLink() && !parent.isEmpty() && parent != m_folder && parent != m_trash;
+    return target.isLocalFile() && file.isAbsolute() && !file.isSymLink()
+        && !parent.isEmpty() && parent != m_folder && parent != m_trash;
 }
 
 // Build a temporary snapshot only while the search dialog is open. Read the

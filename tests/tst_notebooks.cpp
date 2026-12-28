@@ -51,6 +51,57 @@ private slots:
         QCOMPARE(offline.openNotebook(QUrl::fromLocalFile(temp.filePath("Moved"))), QString());
     }
 
+    void existingFolder()
+    {
+        QVERIFY(QDir(temp.path()).mkdir("Occupied"));
+        QFile sentinel(temp.filePath("Occupied/notes.md"));
+        QVERIFY(sentinel.open(QIODevice::WriteOnly));
+        QCOMPARE(sentinel.write("personal"), 8);
+        sentinel.close();
+        Notebook book;
+        QVERIFY(!NotebookStore::create(root, "Occupied", Qt::red, book).isEmpty());
+        QVERIFY(!NotebookStore::create(root, "..", Qt::red, book).isEmpty());
+        QVERIFY(!NotebookStore::create(root, "   ", Qt::red, book).isEmpty());
+        QVERIFY(!NotebookStore::create(root, "Invalid", QColor(), book).isEmpty());
+        QVERIFY(!QFileInfo::exists(temp.filePath("Occupied/notebook.json")));
+        QVERIFY(sentinel.open(QIODevice::ReadOnly));
+        QCOMPARE(sentinel.readAll(), "personal");
+    }
+
+    void damagedLayout()
+    {
+        Notebook book;
+        QCOMPARE(NotebookStore::create(root, "Layout", Qt::red, book), QString());
+        QDir dir(book.location.toLocalFile());
+        QVERIFY(dir.rename("entries", "elsewhere"));
+        Notebook loaded;
+        QVERIFY(!NotebookStore::load(book.location, loaded).isEmpty());
+        QVERIFY(QFile::link(dir.filePath("elsewhere"), dir.filePath("entries")));
+        QVERIFY(!NotebookStore::load(book.location, loaded).isEmpty());
+        QVERIFY(!NotebookStore::update(book, "Changed", Qt::green).isEmpty());
+        QCOMPARE(book.name, "Layout");
+        QFile config(dir.filePath("notebook.json"));
+        QVERIFY(config.open(QIODevice::ReadOnly));
+        QCOMPARE(config.readAll(), book.revision);
+    }
+
+    void unsupportedVersion()
+    {
+        Notebook book;
+        QCOMPARE(NotebookStore::create(root, "Future", Qt::blue, book), QString());
+        QFile file(temp.filePath("Future/notebook.json"));
+        auto config = QJsonDocument::fromJson(book.revision).object();
+        config.insert("formatVersion", 999);
+        const auto bytes = QJsonDocument(config).toJson();
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        QVERIFY(!NotebookStore::load(book.location, book).isEmpty());
+        QVERIFY(!NotebookStore::update(book, "Changed", Qt::green).isEmpty());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bytes);
+    }
+
     void protectFiles()
     {
         Notebook book;

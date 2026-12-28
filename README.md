@@ -54,7 +54,18 @@ cmake --build build
 ./build/journal
 ```
 
-Run QML lint with `cmake --build build --target journal_qmllint`. Run notebook, entry and image tests with `ctest --test-dir build --output-on-failure`. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
+## Verification
+
+The notebook, entry, Markdown and image suites use temporary directories. The clipboard tests use Qt’s offscreen platform. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
+
+```sh
+cmake --build build --target journal_qmllint
+ctest --test-dir build --output-on-failure
+```
+
+Entry saves validate the generated Markdown and metadata before replacing the original file. Unchanged bodies retain their line endings, and editing a title preserves unrelated YAML fields and comments. Export outside notebook entry and trash folders to avoid replacing an entry with its body alone.
+
+Conflict checks compare the file with the last loaded version before replacement. Avoid simultaneous writes to the same file from different programs. Keep a backup of the whole notebook, including attachments and hidden files.
 
 ## Layout
 

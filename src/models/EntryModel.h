@@ -40,6 +40,7 @@ public:
     Q_INVOKABLE void saveCopy();
     Q_INVOKABLE void removeCurrent();
     Q_INVOKABLE void recover(int row);
+    Q_INVOKABLE QString markdown() const { return m_doc.markdown(); }
     Q_INVOKABLE bool canExport(QUrl target) const;
 
 signals:

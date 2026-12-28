@@ -137,7 +137,8 @@ FocusScope {
       failure.open()
       return
     }
-    const error = MarkdownFiles.write(url, editor.text)
+    EditorCommands.commitInput()
+    const error = MarkdownFiles.write(url, pageModel.markdown())
     if (error) {
       failure.text = error
       failure.open()
@@ -355,7 +356,7 @@ FocusScope {
       readOnly: page.reading
       Accessible.name: "Page title"
       onAccepted: editor.forceActiveFocus()
-      onTextEdited: pageModel.edit(text, editor.text)
+      onTextEdited: pageModel.edit(text, pageModel.body)
       Text {
         visible: !heading.text
         text: "Untitled"

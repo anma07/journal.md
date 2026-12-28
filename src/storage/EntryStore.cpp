@@ -5,13 +5,14 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QSet>
+#include <QStringDecoder>
 #include <yaml.h>
 
 namespace {
-QString quoted(const QString &value)
+QByteArray quoted(const QString &value)
 {
     const auto array = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-    return QString::fromUtf8(array.mid(1, array.size() - 2));
+    return array.mid(1, array.size() - 2);
 }
 
 QString scalar(const yaml_node_t *node)
@@ -20,9 +21,16 @@ QString scalar(const yaml_node_t *node)
                              node->data.scalar.length);
 }
 
+struct Header {
+    Entry entry;
+    qsizetype bodyStart = 0;
+    qsizetype titleStart = -1;
+    qsizetype titleLength = 0;
+};
+
 // Preserve the original YAML, including comments and unknown fields. Only the
 // single-line title scalar may be replaced, never a nested or aliased node.
-bool parseHeader(yaml_document_t &yaml, EntryDocument &doc)
+bool readFields(yaml_document_t &yaml, Header &doc)
 {
     const auto root = yaml_document_get_root_node(&yaml);
     if (!root || root->type != YAML_MAPPING_NODE || root->data.mapping.style != YAML_BLOCK_MAPPING_STYLE)
@@ -43,17 +51,85 @@ bool parseHeader(yaml_document_t &yaml, EntryDocument &doc)
             if (key->start_mark.line != value->start_mark.line ||
                 value->start_mark.line != value->end_mark.line || key->start_mark.column != 0)
                 return false;
-            doc.titleLine = int(key->start_mark.line) + 1;
-            doc.titleStart = int(value->start_mark.column);
-            doc.titleLength = int(value->end_mark.column - value->start_mark.column);
-            doc.originalTitle = doc.entry.title = scalar(value);
+            doc.titleStart = value->start_mark.index;
+            doc.titleLength = value->end_mark.index - value->start_mark.index;
+            doc.entry.title = scalar(value);
         } else if (name == "id") {
             doc.entry.id = QUuid(scalar(value));
         } else {
             doc.entry.created = QDateTime::fromString(scalar(value), Qt::ISODateWithMs);
         }
     }
-    return !doc.entry.id.isNull() && doc.entry.created.isValid() && doc.titleLine >= 0;
+    return !doc.entry.id.isNull() && doc.entry.created.isValid() && doc.titleStart >= 0
+        && !doc.entry.title.contains(QChar::Null) && !doc.entry.title.contains('\n')
+        && !doc.entry.title.contains('\r');
+}
+
+QString parseHeader(const QByteArray &bytes, Header &doc)
+{
+    if (!bytes.isValidUtf8() || bytes.contains('\0'))
+        return "Invalid UTF-8.";
+
+    const auto bom = bytes.startsWith("\xef\xbb\xbf") ? 3 : 0;
+    const auto start = bytes.indexOf('\n') + 1;
+    if (!start || bytes.mid(bom, start - bom).trimmed() != "---")
+        return "Missing YAML front matter.";
+
+    qsizetype end = start;
+    while (end < bytes.size()) {
+        const auto newline = bytes.indexOf('\n', end);
+        const auto next = newline < 0 ? bytes.size() : newline + 1;
+        if (bytes.at(end) == '-' && bytes.mid(end, next - end).trimmed() == "---") {
+            doc.bodyStart = next;
+            break;
+        }
+        end = next;
+    }
+    if (!doc.bodyStart)
+        return "Missing YAML closing delimiter.";
+    const auto header = bytes.mid(start, end - start);
+    yaml_parser_t parser;
+    if (!yaml_parser_initialize(&parser))
+        return "Cannot initialise YAML parser.";
+    yaml_parser_set_input_string(&parser, reinterpret_cast<const unsigned char *>(header.constData()),
+                                 header.size());
+    yaml_document_t yaml;
+    bool valid = false;
+    if (yaml_parser_load(&parser, &yaml)) {
+        valid = readFields(yaml, doc);
+        yaml_document_delete(&yaml);
+        if (valid) {
+            valid = yaml_parser_load(&parser, &yaml);
+            if (valid) {
+                valid = !yaml_document_get_root_node(&yaml);
+                yaml_document_delete(&yaml);
+            }
+        }
+    }
+    yaml_parser_delete(&parser);
+    if (!valid)
+        return "Invalid or unsupported YAML metadata.";
+
+    // LibYAML marks count Unicode code points. Convert to UTF-8 byte offsets
+    // once so a title edit can splice just the scalar into the original bytes.
+    const auto chars = QString::fromUtf8(header).toStdU32String();
+    if (size_t(doc.titleStart + doc.titleLength) > chars.size())
+        return "Invalid title position.";
+    const auto begin = chars.data() + doc.titleStart;
+    doc.titleLength = QString::fromUcs4(begin, doc.titleLength).toUtf8().size();
+    doc.titleStart = start + QString::fromUcs4(chars.data(), doc.titleStart).toUtf8().size();
+    return {};
+}
+
+QString normalized(QString text)
+{
+    return text.replace("\r\n", "\n");
+}
+
+QString decodeBody(const QByteArray &bytes, qsizetype start)
+{
+    QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::ConvertInitialBom);
+    return decode(QByteArrayView(bytes).sliced(start));
 }
 
 QString checkOriginal(const QString &path, const QByteArray &expected)
@@ -75,6 +151,24 @@ bool safeFolder(const QString &path)
 }
 }
 
+QString EntryDocument::markdown() const
+{
+    if (original.isEmpty())
+        return text;
+
+    // The editor represents line endings as LF. Keep untouched files byte-exact
+    // and continue the existing line-ending convention when the body changes.
+    const auto saved = decodeBody(original, bodyStart);
+    auto edited = normalized(text);
+    if (normalized(saved) == edited)
+        return saved;
+    const auto firstBreak = original.indexOf('\n', bodyStart);
+    const auto line = firstBreak < 0 ? original.indexOf('\n') : firstBreak;
+    if (line > 0 && original.at(line - 1) == '\r')
+        edited.replace("\n", "\r\n");
+    return edited;
+}
+
 QString EntryStore::load(const QString &path, EntryDocument &document)
 {
     QFile file(path);
@@ -87,36 +181,13 @@ QString EntryStore::load(const QString &path, EntryDocument &document)
     doc.original = file.readAll();
     if (file.error() != QFileDevice::NoError)
         return file.errorString();
-    if (!doc.original.isValidUtf8() || doc.original.contains('\0'))
-        return "Invalid UTF-8.";
-    auto source = QString::fromUtf8(doc.original).replace("\r\n", "\n");
-    const auto end = source.indexOf("\n---\n", 4);
-    if (!source.startsWith("---\n") || end < 0)
-        return "Missing YAML front matter.";
-    const auto header = source.mid(4, end - 3).toUtf8();
-    yaml_parser_t parser;
-    if (!yaml_parser_initialize(&parser))
-        return "Cannot initialise YAML parser.";
-    yaml_parser_set_input_string(&parser, reinterpret_cast<const unsigned char *>(header.constData()),
-                                 header.size());
-    yaml_document_t yaml;
-    bool valid = false;
-    if (yaml_parser_load(&parser, &yaml)) {
-        valid = parseHeader(yaml, doc);
-        yaml_document_delete(&yaml);
-        if (valid) {
-            valid = yaml_parser_load(&parser, &yaml);
-            if (valid) {
-                valid = !yaml_document_get_root_node(&yaml);
-                yaml_document_delete(&yaml);
-            }
-        }
-    }
-    yaml_parser_delete(&parser);
-    if (!valid)
-        return "Invalid or unsupported YAML metadata.";
+    Header header;
+    if (auto error = parseHeader(doc.original, header); !error.isEmpty())
+        return error;
+    doc.entry = header.entry;
     doc.entry.fileName = info.fileName();
-    doc.text = source.mid(end + 5);
+    doc.bodyStart = header.bodyStart;
+    doc.text = normalized(decodeBody(doc.original, doc.bodyStart));
     document = doc;
     return {};
 }
@@ -125,61 +196,69 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
 {
     if (!safeFolder(folder))
         return "Entry folder unavailable.";
-    auto doc = document;
-    const auto &entry = doc.entry;
-    QString header;
-    bool crlf = false;
-    if (doc.original.isEmpty()) {
-        doc.entry.id = QUuid::createUuid();
-        doc.entry.created = QDateTime::currentDateTimeUtc();
-        doc.entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
-        doc.titleLine = 2;
-        doc.originalTitle = entry.title;
-        doc.titleStart = 7;
-        doc.titleLength = quoted(entry.title).toUcs4().size();
-        header = "---\nid: " + quoted(entry.id.toString(QUuid::WithoutBraces))
+    if (!document.text.isValidUtf16() || !document.entry.title.isValidUtf16())
+        return "Invalid Unicode in the entry.";
+
+    auto entry = document.entry;
+    QByteArray bytes;
+    if (document.original.isEmpty()) {
+        entry.id = QUuid::createUuid();
+        entry.created = QDateTime::currentDateTimeUtc();
+        entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
+        bytes = "---\nid: " + quoted(entry.id.toString(QUuid::WithoutBraces))
             + "\ntitle: " + quoted(entry.title) + "\ncreated: "
-            + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n---\n";
+            + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n---\n"
+            + document.text.toUtf8();
     } else {
-        crlf = doc.original.startsWith("---\r\n");
-        auto source = QString::fromUtf8(doc.original).replace("\r\n", "\n");
-        auto lines = source.left(source.indexOf("\n---\n", 4) + 5).split('\n');
-        if (entry.title != doc.originalTitle) {
-            // LibYAML columns count Unicode code points, not UTF-16 units.
-            if (doc.titleLine >= lines.size() - 2)
+        Header old;
+        if (auto error = parseHeader(document.original, old); !error.isEmpty())
+            return error;
+        if (old.bodyStart != document.bodyStart)
+            return "Entry header changed. No file was written.";
+        bytes = document.original.left(old.bodyStart);
+        if (!document.text.isEmpty() && !bytes.endsWith('\n'))
+            bytes.append('\n');
+        bytes.append(document.markdown().toUtf8());
+        if (entry.title != old.entry.title) {
+            if (bytes.at(old.titleStart) == '&' || bytes.at(old.titleStart) == '!')
                 return "Unsupported title syntax. Save a copy instead.";
-            auto line = lines.at(doc.titleLine).toStdU32String();
-            if (doc.titleStart + doc.titleLength > line.size()
-                || line.substr(doc.titleStart, 1) == U"&" || line.substr(doc.titleStart, 1) == U"!")
-                return "Unsupported title syntax. Save a copy instead.";
-            auto replacement = quoted(entry.title).toStdU32String();
-            if (!doc.titleLength)
-                replacement.insert(0, U" ");
-            line.replace(doc.titleStart, doc.titleLength, replacement);
-            lines[doc.titleLine] = QString::fromStdU32String(line);
-            doc.titleLength = replacement.size();
-            doc.originalTitle = entry.title;
+            auto replacement = quoted(entry.title);
+            if (!old.titleLength)
+                replacement.prepend(' ');
+            bytes.replace(old.titleStart, old.titleLength, replacement);
         }
-        header = lines.join('\n');
     }
-    auto bytes = (header + doc.text).toUtf8();
-    if (crlf)
-        bytes.replace("\n", "\r\n");
+
+    Header check;
+    if (auto error = parseHeader(bytes, check); !error.isEmpty())
+        return error;
+    if (check.entry.title != entry.title || check.entry.id != entry.id
+        || check.entry.created != entry.created
+        || normalized(decodeBody(bytes, check.bodyStart)) != normalized(document.text))
+        return "Entry did not round-trip safely. No file was written.";
+    if (entry.fileName != QFileInfo(entry.fileName).fileName())
+        return "Invalid entry filename.";
+
     const auto path = QDir(folder).filePath(entry.fileName);
+    if (QFileInfo(path).isSymLink())
+        return "Cannot save through a symbolic link.";
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
         return file.errorString();
-    if (auto error = checkOriginal(path, doc.original); !error.isEmpty())
+    if (auto error = checkOriginal(path, document.original); !error.isEmpty())
         return error;
     if (!file.commit())
         return file.errorString();
-    doc.original = bytes;
-    document = doc;
+    document.bodyStart = check.bodyStart;
+    document.entry = entry;
+    document.original = bytes;
     return {};
 }
 
 QString EntryStore::move(const QString &from, const QString &to, const EntryDocument &doc)
 {
+    if (doc.original.isEmpty() || doc.entry.fileName != QFileInfo(doc.entry.fileName).fileName())
+        return "Invalid entry source.";
     if (!safeFolder(from) || !safeFolder(to))
         return "Entry folder unavailable.";
     const auto source = QDir(from).filePath(doc.entry.fileName);
@@ -187,7 +266,9 @@ QString EntryStore::move(const QString &from, const QString &to, const EntryDocu
     if (auto error = checkOriginal(source, doc.original); !error.isEmpty())
         return error;
     QFile file(source);
-    if (QFileInfo(target).isSymLink() || !file.rename(target))
-        return "Cannot move the entry. Check permissions and destination filename.";
+    if (QFileInfo(target).isSymLink() || QFileInfo::exists(target))
+        return "A file with this name already exists at the destination. Neither file was moved.";
+    if (!file.rename(target))
+        return "Cannot move the entry. " + file.errorString();
     return {};
 }

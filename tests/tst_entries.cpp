@@ -9,12 +9,14 @@ class EntryTests : public QObject
     QUrl root;
 
 private slots:
-    void initTestCase()
+    void init()
     {
         QVERIFY(temp.isValid());
-        folder = temp.filePath("entries");
+        const auto notebook = temp.filePath(QTest::currentTestFunction());
+        QVERIFY(QDir().mkdir(notebook));
+        folder = notebook + "/entries";
         QVERIFY(QDir().mkdir(folder));
-        root = QUrl::fromLocalFile(temp.path());
+        root = QUrl::fromLocalFile(notebook);
     }
 
     void lifecycle()
@@ -86,10 +88,78 @@ private slots:
         QVERIFY(errors.first().first().toString().contains("Duplicate"));
     }
 
+    void missingFolder()
+    {
+        EntryModel pages;
+        pages.openNotebook(root);
+        QVERIFY(pages.newPage("Entry", "Original"));
+        const auto path = folder + "/" + QDir(folder).entryList({"*.md"}).first();
+        QVERIFY(QDir().rename(folder, folder + ".offline"));
+        pages.edit("Entry", "Pending edits");
+        QSignalSpy errors(&pages, &EntryModel::problem);
+        QVERIFY(!pages.save());
+        QVERIFY(pages.saveFailed());
+        QVERIFY(!errors.isEmpty());
+        pages.openNotebook(QUrl());
+        QCOMPARE(pages.body(), "Pending edits");
+        QVERIFY(QDir().rename(folder + ".offline", folder));
+        EntryDocument doc;
+        QCOMPARE(EntryStore::load(path, doc), QString());
+        QCOMPARE(doc.text, "Original");
+        QVERIFY(pages.save());
+        QVERIFY(!pages.saveFailed());
+        QCOMPARE(EntryStore::load(path, doc), QString());
+        QCOMPARE(doc.text, "Pending edits");
+    }
+
+    void deletedOrReplacedFile()
+    {
+        EntryDocument doc;
+        doc.text = "disk";
+        QCOMPARE(EntryStore::save(folder, doc), QString());
+        const auto path = folder + "/" + doc.entry.fileName;
+        QVERIFY(QFile::rename(path, path + ".old"));
+        doc.text = "draft";
+        QVERIFY(!EntryStore::save(folder, doc).isEmpty());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(QFile::link(path + ".old", path));
+        QVERIFY(!EntryStore::save(folder, doc).isEmpty());
+        QVERIFY(QFileInfo(path).isSymLink());
+        QFile original(path + ".old");
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), doc.original);
+    }
+
+    void restoreCollision()
+    {
+        EntryModel pages;
+        pages.openNotebook(root);
+        QVERIFY(pages.newPage("Keep", "Original"));
+        const auto name = QDir(folder).entryList({"*.md"}).first();
+        pages.removeCurrent();
+        QCOMPARE(pages.deleted().size(), 1);
+        QFile collision(folder + "/" + name);
+        QVERIFY(collision.open(QIODevice::NewOnly | QIODevice::WriteOnly));
+        QCOMPARE(collision.write("unrelated"), 9);
+        collision.close();
+        QSignalSpy errors(&pages, &EntryModel::problem);
+        pages.recover(0);
+        QCOMPARE(errors.size(), 1);
+        QCOMPARE(pages.deleted().size(), 1);
+        QVERIFY(collision.open(QIODevice::ReadOnly));
+        QCOMPARE(collision.readAll(), "unrelated");
+        collision.close();
+        QVERIFY(collision.rename(collision.fileName() + ".keep"));
+        pages.recover(0);
+        QCOMPARE(pages.body(), "Original");
+        QVERIFY(pages.deleted().isEmpty());
+    }
+
     void conflict()
     {
         EntryModel pages;
         pages.openNotebook(root);
+        QVERIFY(pages.newPage("Other", "unchanged"));
         QVERIFY(pages.newPage("Conflict", "before"));
         const auto files = QDir(folder).entryList({"*.md"}, QDir::Files);
         QString path;
@@ -105,7 +175,10 @@ private slots:
         file.close();
         pages.edit("Conflict", "local draft");
         QVERIFY(!pages.save());
+        QCOMPARE(pages.rowCount(), 2);
         QVERIFY(!pages.selectPage(1));
+        QVERIFY(!pages.newPage("Blocked", ""));
+        QCOMPARE(pages.rowCount(), 2);
         pages.removeCurrent();
         QCOMPARE(pages.body(), "local draft");
         pages.saveCopy();

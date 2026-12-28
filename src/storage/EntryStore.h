@@ -14,10 +14,9 @@ struct EntryDocument {
     Entry entry;
     QString text;
     QByteArray original;
-    int titleLine = -1;
-    int titleStart = 0;
-    int titleLength = 0;
-    QString originalTitle;
+    qsizetype bodyStart = 0;
+
+    QString markdown() const;
 };
 
 namespace EntryStore {

@@ -23,13 +23,22 @@ QString validate(const QString &name, QColor tint)
 
 QString save(Notebook &book)
 {
+    const QFileInfo root(book.location.toLocalFile());
+    if (!book.location.isLocalFile() || !root.isAbsolute() || !root.isDir()
+        || root.canonicalFilePath() != root.absoluteFilePath())
+        return "Notebook folder moved or unavailable. Reopen the notebook first.";
+
     auto config = QJsonDocument::fromJson(book.revision).object();
+    if (!book.revision.isEmpty() && config.isEmpty())
+        return "Invalid notebook configuration. No files were changed.";
     config.insert("formatVersion", 1);
     config.insert("id", book.id.toString(QUuid::WithoutBraces));
     config.insert("name", book.name);
     config.insert("color", book.tint.name());
     const auto bytes = QJsonDocument(config).toJson();
 
+    if (QFileInfo(configPath(book)).isSymLink())
+        return "The notebook configuration cannot be a symbolic link.";
     QSaveFile file(configPath(book));
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
         return file.errorString();
@@ -42,8 +51,8 @@ QString save(Notebook &book)
         if (existing.exists())
             return "The notebook configuration already exists.";
     } else {
-        if (!existing.open(QIODevice::ReadOnly) || existing.readAll() != book.revision
-            || existing.error() != QFileDevice::NoError)
+        if (!QFileInfo(existing).isFile() || !existing.open(QIODevice::ReadOnly)
+            || existing.readAll() != book.revision || existing.error() != QFileDevice::NoError)
             return "The configuration changed or is unavailable. Reopen the notebook first.";
         existing.close();
     }
@@ -65,8 +74,8 @@ QString NotebookStore::load(const QUrl &location, Notebook &result)
     const QDir dir(book.location.toLocalFile());
     for (const auto &part : {"entries", "attachments"}) {
         const QFileInfo subdir(dir.filePath(part));
-        if (!subdir.isDir() || subdir.isSymLink())
-            return "Expected entries and attachments directories in the notebook folder.";
+        if (!subdir.isDir() || subdir.isSymLink() || !subdir.isReadable())
+            return "Expected readable entries and attachments directories in the notebook folder.";
     }
     QFile file(configPath(book));
     if (!QFileInfo(file).isFile() || QFileInfo(file).isSymLink())
@@ -95,7 +104,7 @@ QString NotebookStore::create(const QUrl &parent, QString name, QColor tint, Not
     if (name == "." || name == ".." || name.contains('/') || name.contains('\\'))
         return "Use a folder name without path separators.";
     QDir dir(parent.toLocalFile());
-    if (!parent.isLocalFile() || !dir.isAbsolute() || !dir.exists())
+    if (!parent.isLocalFile() || !dir.isAbsolute() || !dir.exists() || dir.canonicalPath().isEmpty())
         return "Choose an existing local parent folder.";
     if (!dir.mkdir(name))
         return "Cannot create this folder. Check permissions or choose a different name.";
@@ -103,14 +112,18 @@ QString NotebookStore::create(const QUrl &parent, QString name, QColor tint, Not
     QDir root(dir.filePath(name));
     Notebook book{QUrl::fromLocalFile(root.canonicalPath()), QUuid::createUuid(), name, tint, {}};
     QString error;
-    if (!root.mkdir("entries") || !root.mkdir("attachments"))
+    const bool madeEntries = root.mkdir("entries");
+    const bool madeAttachments = madeEntries && root.mkdir("attachments");
+    if (!madeAttachments)
         error = "Cannot create notebook subdirectories.";
     else
         error = save(book);
     if (!error.isEmpty()) {
         // Only remove empty directories from this creation attempt.
-        root.rmdir("attachments");
-        root.rmdir("entries");
+        if (madeAttachments)
+            root.rmdir("attachments");
+        if (madeEntries)
+            root.rmdir("entries");
         if (!dir.rmdir(name))
             error += " A partial folder remains at " + root.path();
         return error;
@@ -126,7 +139,11 @@ QString NotebookStore::update(Notebook &notebook, QString name, QColor tint)
         return error;
     if (notebook.revision.isEmpty())
         return "Reopen the notebook before editing.";
-    auto updated = notebook;
+    Notebook updated;
+    if (auto error = load(notebook.location, updated); !error.isEmpty())
+        return error;
+    if (updated.location != notebook.location || updated.revision != notebook.revision)
+        return "The notebook has changed. Reopen it before editing.";
     updated.name = name;
     updated.tint = tint;
     if (auto error = save(updated); !error.isEmpty())

@@ -41,24 +41,23 @@ qt_add_qml_module(journal
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
-    qt_add_executable(tst_notebooks
-        tests/tst_notebooks.cpp
+    function(journal_test name)
+        add_executable(tst_${name} tests/tst_${name}.cpp ${ARGN})
+        target_include_directories(tst_${name} PRIVATE src)
+        target_compile_features(tst_${name} PRIVATE cxx_std_20)
+        target_link_libraries(tst_${name} PRIVATE Qt6::Quick Qt6::Test)
+        add_test(NAME ${name} COMMAND tst_${name})
+    endfunction()
+
+    journal_test(notebooks
         src/core/JournalController.cpp
         src/models/NotebookModel.cpp
         src/storage/NotebookStore.cpp
     )
-    target_include_directories(tst_notebooks PRIVATE src)
-    target_compile_features(tst_notebooks PRIVATE cxx_std_20)
-    target_link_libraries(tst_notebooks PRIVATE Qt6::Quick Qt6::Test)
-    add_test(NAME notebooks COMMAND tst_notebooks)
-    qt_add_executable(tst_entries tests/tst_entries.cpp src/models/EntryModel.cpp src/storage/EntryStore.cpp)
-    target_include_directories(tst_entries PRIVATE src)
-    target_compile_features(tst_entries PRIVATE cxx_std_20)
-    target_link_libraries(tst_entries PRIVATE Qt6::Quick Qt6::Test PkgConfig::Yaml)
-    add_test(NAME entries COMMAND tst_entries)
-    qt_add_executable(tst_images tests/tst_images.cpp src/ImageInput.cpp src/storage/ImageStore.cpp)
-    target_include_directories(tst_images PRIVATE src)
-    target_compile_features(tst_images PRIVATE cxx_std_20)
-    target_link_libraries(tst_images PRIVATE Qt6::Quick Qt6::Test)
-    add_test(NAME images COMMAND tst_images -platform offscreen)
+    journal_test(entries src/models/EntryModel.cpp src/storage/EntryStore.cpp)
+    target_link_libraries(tst_entries PRIVATE PkgConfig::Yaml)
+    journal_test(markdown src/MarkdownFiles.cpp src/storage/EntryStore.cpp)
+    target_link_libraries(tst_markdown PRIVATE PkgConfig::Yaml)
+    journal_test(images src/ImageInput.cpp src/storage/ImageStore.cpp)
+    set_tests_properties(images PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
