@@ -28,6 +28,7 @@ Window {
   Shortcut { sequence: "Ctrl+O"; enabled: !root.opened && !details.visible; onActivated: openFolder.open() }
 
   property var opened: null
+  Component.onCompleted: journal.reopenLastNotebook()
   onClosing: (event) => {
     if (writer.item)
       event.accepted = (writer.item as WritingPage).flush()

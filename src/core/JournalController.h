@@ -11,6 +11,7 @@ class JournalController : public QObject
 public:
     JournalController();
     NotebookModel *notebooks() { return &m_books; }
+    Q_INVOKABLE void reopenLastNotebook();
     Q_INVOKABLE QUrl creationFolder() const;
     Q_INVOKABLE QString displayFolder(const QUrl &folder) const;
     Q_INVOKABLE QString createNotebook(QUrl parentFolder, QString name, QColor tint);

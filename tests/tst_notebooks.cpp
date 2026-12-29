@@ -55,6 +55,32 @@ private slots:
         QCOMPARE(JournalController().creationFolder(), root);
     }
 
+    void restoreLastNotebook()
+    {
+        JournalController first;
+        QSignalSpy opened(&first, &JournalController::opened);
+        first.reopenLastNotebook();
+        QVERIFY(opened.isEmpty());
+        QCOMPARE(first.createNotebook(root, "Morning", Qt::red), QString());
+        const auto morning = opened.first().first().toUrl();
+        QCOMPARE(first.createNotebook(root, "Evening", Qt::blue), QString());
+        QCOMPARE(first.openNotebook(morning), QString());
+        QVERIFY(!first.openNotebook(QUrl::fromLocalFile(temp.filePath("Missing"))).isEmpty());
+
+        JournalController restarted;
+        QSignalSpy restored(&restarted, &JournalController::opened);
+        restarted.reopenLastNotebook();
+        QCOMPARE(restored.size(), 1);
+        QCOMPARE(restored.first(), opened.last());
+
+        QVERIFY(QDir(temp.path()).rename("Morning", "Moved morning"));
+        JournalController offline;
+        QSignalSpy unavailable(&offline, &JournalController::opened);
+        offline.reopenLastNotebook();
+        QVERIFY(unavailable.isEmpty());
+        QCOMPARE(offline.notebooks()->rowCount(), 2);
+    }
+
     void lifecycle()
     {
         JournalController first;

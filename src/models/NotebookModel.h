@@ -16,6 +16,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     const Notebook *find(const QUrl &location) const;
+    const Notebook *mostRecent() const { return m_books.isEmpty() ? nullptr : &m_books.first(); }
     void remember(const Notebook &book);
     void replace(const Notebook &book);
     QStringList paths() const;

@@ -25,6 +25,14 @@ JournalController::JournalController()
     }
 }
 
+void JournalController::reopenLastNotebook()
+{
+    // The constructor has already validated the recent notebooks.
+    const auto *book = m_books.mostRecent();
+    if (book && !book->id.isNull())
+        emit opened(book->location, book->id.toString(), book->name, book->tint);
+}
+
 QUrl JournalController::creationFolder() const
 {
     const auto folder = QSettings().value(folderKey).toUrl();
