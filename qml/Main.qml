@@ -58,13 +58,18 @@ Window {
   }
   FileDialog {
     id: exportZip
+    property url notebookFolder
+    function showFor(folder: url) {
+      notebookFolder = folder
+      open()
+    }
     title: "Export notebook including attachments and trash"
     nameFilters: ["Notebook ZIP (*.zip)"]
     fileMode: FileDialog.SaveFile
     defaultSuffix: "zip"
     onAccepted: {
-      if (writer.item && (writer.item as WritingPage).flush())
-        root.report(journal.exportNotebook(root.opened.location, selectedFile))
+      if (!writer.item || (writer.item as WritingPage).flush())
+        root.report(journal.exportNotebook(notebookFolder, selectedFile))
     }
   }
   FolderDialog {
@@ -198,7 +203,7 @@ Window {
     focus: active
     sourceComponent: WritingPage {
       notebook: root.opened ?? {}
-      onExportNotebook: exportZip.open()
+      onExportNotebook: exportZip.showFor(root.opened.location)
       onBack: {
         root.opened = null
         library.forceActiveFocus(Qt.TabFocusReason)
@@ -226,7 +231,7 @@ Window {
     id: page
     visible: !root.opened
     anchors.horizontalCenter: parent.horizontalCenter
-    width: Math.min(640, root.width - 2 * Theme.gap)
+    width: Math.min(Theme.columnWidth(root.width), root.width - 2 * Theme.gap)
     y: Theme.gap * 2
     spacing: Theme.gap
 
@@ -286,14 +291,35 @@ Window {
         function openBook() { root.report(journal.openNotebook(location)) }
         Keys.onReturnPressed: openBook()
         Keys.onEnterPressed: openBook()
+        Keys.onPressed: (event) => {
+          if (available && (event.key === Qt.Key_Menu ||
+              (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)))) {
+            bookMenu.popup(entry, 0, entry.height)
+            event.accepted = true
+          }
+        }
+        Controls.Menu {
+          id: bookMenu
+          Controls.MenuItem {
+            text: "Export notebook ZIP…"
+            onTriggered: exportZip.showFor(entry.location)
+          }
+          Controls.MenuItem {
+            text: "Rename or change colour…"
+            onTriggered: details.show(entry.location, entry.name, entry.tint)
+          }
+        }
         Rectangle { width: parent.width; height: 1; color: Theme.rule }
         Controls.AbstractButton {
           id: openButton
-          anchors.left: parent.left
-          anchors.right: edit.left
-          height: parent.height
+          anchors.fill: parent
           Accessible.name: "Open " + entry.name
           onClicked: entry.openBook()
+          TapHandler {
+            enabled: entry.available
+            acceptedButtons: Qt.RightButton
+            onTapped: (point) => bookMenu.popup(entry, point.position.x, point.position.y)
+          }
           NotebookIcon {
             id: icon
             anchors.verticalCenter: parent.verticalCenter
@@ -325,14 +351,6 @@ Window {
               color: Theme.muted
             }
           }
-        }
-        Link {
-          id: edit
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: entry.available
-          text: "Edit"
-          onClicked: details.show(entry.location, entry.name, entry.tint)
         }
       }
     }

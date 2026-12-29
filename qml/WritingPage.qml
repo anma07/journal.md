@@ -7,7 +7,6 @@ FocusScope {
   id: page
   required property var notebook
   property bool focusedWriting: false
-  property bool reading: false
   property bool sidebarOpen: !compact
   readonly property bool compact: width < 740
   property bool loading: false
@@ -39,7 +38,6 @@ FocusScope {
       editor.cursorPosition = firstPhoto ? firstPhoto[0].length : 0
       scroll.contentY = 0
       page.loading = false
-      page.reading = false
       if (page.compact && page.width > 0)
         page.sidebarOpen = false
       if ((!title && !pageModel.body) || (firstPhoto && !firstPhoto[1]))
@@ -181,15 +179,6 @@ FocusScope {
     onAccepted: images.insertFiles(selectedFiles)
   }
 
-  function toggleMode() {
-    reading = !reading
-    if (reading)
-      preview.forceActiveFocus()
-    else
-      editor.forceActiveFocus()
-  }
-
-  Shortcut { sequence: "Ctrl+E"; enabled: page.shortcutsEnabled; onActivated: page.toggleMode() }
   FindPage { id: finder; pages: pageModel }
   EntryDateDialog { id: dateDialog; pages: pageModel }
   Shortcut {
@@ -263,11 +252,17 @@ FocusScope {
   }
   Action {
     id: commands
-    anchors.right: mode.left
+    anchors.right: parent.right
     anchors.rightMargin: Theme.gap
-    visible: scroll.visible && !page.focusedWriting
-    text: "Menu"
-    onTriggered: menu.open()
+    visible: scroll.visible
+    text: page.focusedWriting ? "Exit focus" : "Menu"
+    color: page.focusedWriting ? Theme.muted : Theme.ink
+    onTriggered: {
+      if (page.focusedWriting)
+        page.focusedWriting = false
+      else
+        menu.open()
+    }
     Controls.Menu {
       id: menu
       y: commands.height
@@ -302,10 +297,9 @@ FocusScope {
       Controls.MenuItem { text: "Export Markdown…    Ctrl+Shift+S"; onTriggered: exporter.open() }
       Controls.MenuItem { text: "Export notebook ZIP…"; onTriggered: page.exportNotebook() }
       Controls.MenuSeparator {}
-      Controls.MenuItem { text: "Insert image…"; enabled: !page.reading; onTriggered: picker.open() }
+      Controls.MenuItem { text: "Insert image…"; onTriggered: picker.open() }
       Controls.MenuItem {
         text: "Paste image"
-        enabled: !page.reading
         onTriggered: {
           if (!images.paste()) {
             failure.text = "Copy an image or a local image file first."
@@ -313,25 +307,12 @@ FocusScope {
           }
         }
       }
-      Controls.MenuItem { text: "Heading    Ctrl+1"; enabled: !page.reading; onTriggered: page.format("# ") }
-      Controls.MenuItem { text: "Bold    Ctrl+B"; enabled: !page.reading; onTriggered: page.format("**") }
-      Controls.MenuItem { text: "Italic    Ctrl+I"; enabled: !page.reading; onTriggered: page.format("*") }
+      Controls.MenuItem { text: "Heading    Ctrl+1"; onTriggered: page.format("# ") }
+      Controls.MenuItem { text: "Bold    Ctrl+B"; onTriggered: page.format("**") }
+      Controls.MenuItem { text: "Italic    Ctrl+I"; onTriggered: page.format("*") }
       Controls.MenuSeparator {}
-      Controls.MenuItem { text: "Undo"; enabled: !page.reading && editor.canUndo; onTriggered: editor.undo() }
-      Controls.MenuItem { text: "Redo"; enabled: !page.reading && editor.canRedo; onTriggered: editor.redo() }
-    }
-  }
-  Action {
-    id: mode
-    anchors.right: parent.right
-    anchors.rightMargin: Theme.gap
-    text: page.focusedWriting ? "Exit focus" : page.reading ? "Edit" : "Preview"
-    color: page.focusedWriting ? Theme.muted : Theme.ink
-    onTriggered: {
-      if (page.focusedWriting)
-        page.focusedWriting = false
-      else
-        page.toggleMode()
+      Controls.MenuItem { text: "Undo"; enabled: editor.canUndo; onTriggered: editor.undo() }
+      Controls.MenuItem { text: "Redo"; enabled: editor.canRedo; onTriggered: editor.redo() }
     }
   }
   Rectangle {
@@ -354,7 +335,6 @@ FocusScope {
     onSelected: (index) => pageModel.selectPage(index)
     onEditDate: (index) => dateDialog.show(index)
     onRenamePage: {
-      page.reading = false
       if (page.compact)
         page.sidebarOpen = false
       scroll.contentY = 0
@@ -362,6 +342,7 @@ FocusScope {
       heading.selectAll()
     }
     onDeletePage: confirmDelete.open()
+    onExportNotebook: page.exportNotebook()
     onAddPage: pageModel.newPage("", "")
   }
 
@@ -370,21 +351,21 @@ FocusScope {
     anchors.top: library.bottom
     anchors.topMargin: 1
     anchors.bottom: status.top
+    anchors.left: sidebar.visible && !page.compact ? sidebar.right : parent.left
+    anchors.right: parent.right
     visible: !page.compact || !sidebar.visible
-    readonly property int offset: sidebar.visible && !page.compact ? sidebar.width : 0
-    width: Math.min(640, page.width - offset - Theme.gap * 2)
-    x: offset + (page.width - offset - width) / 2
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    contentWidth: width
     contentHeight: writingArea.y + writingArea.height + Theme.gap
 
     TextInput {
       id: heading
       y: Theme.gap * 2
-      width: scroll.width
+      x: (scroll.width - width) / 2
+      width: Math.min(Theme.columnWidth(page.width), scroll.width - Theme.gap * 2)
       clip: true
       selectByMouse: true
-      readOnly: page.reading
       Accessible.name: "Page title"
       onAccepted: editor.forceActiveFocus()
       onTextEdited: pageModel.edit(text, pageModel.body)
@@ -402,8 +383,9 @@ FocusScope {
     Item {
       id: writingArea
       y: heading.y + heading.height + Theme.gap
-      width: scroll.width
-      height: Math.max(scroll.height - y, page.reading ? preview.height : editor.contentHeight)
+      x: heading.x
+      width: heading.width
+      height: Math.max(scroll.height - y, editor.contentHeight)
 
       TextEdit {
         id: editor
@@ -420,7 +402,6 @@ FocusScope {
           }
         }
         anchors.fill: parent
-        visible: !page.reading
         Keys.onPressed: (event) => {
           if (event.matches(StandardKey.Paste))
             event.accepted = images.paste()
@@ -456,7 +437,7 @@ FocusScope {
           width: editor.width
           y: line?.rect.y ?? 0
           height: line?.rect.height ?? 0
-          visible: editor.visible && photo.status === Image.Ready && (line?.visible ?? false)
+          visible: photo.status === Image.Ready && (line?.visible ?? false)
 
           // Leave the Markdown visible until the file has decoded successfully.
           readonly property int space: photo.status === Image.Ready && implicitWidth > 0
@@ -478,7 +459,6 @@ FocusScope {
       ImageInput {
         id: images
         anchors.fill: parent
-        visible: !page.reading
         base: pageModel.base
         onInserted: (markdown, position, dropped) => {
           const start = dropped ? editor.positionAt(position.x, position.y) : editor.selectionStart
@@ -502,15 +482,6 @@ FocusScope {
           color: Theme.rule
           opacity: 0.5
         }
-      }
-      MarkdownPreview {
-        id: preview
-        width: parent.width
-        visible: page.reading
-        base: pageModel.base.toString()
-        markdown: visible ? editor.text : ""
-        Keys.onDownPressed: scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, scroll.contentY + 48))
-        Keys.onUpPressed: scroll.contentY = Math.max(0, scroll.contentY - 48)
       }
     }
   }

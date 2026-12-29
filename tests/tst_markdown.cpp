@@ -37,7 +37,7 @@ private slots:
         QTest::newRow("windows") << QByteArray("line one\r\nline two\r\n");
         QTest::newRow("bom") << QByteArray("\xef\xbb\xbf# heading\n");
         QTest::newRow("markdown") << QByteArray(
-            "---\ncategory: [a, b]\n---\n\n![Image](../attachments/photo.png)\n"
+            "# Notes\n\n---\ncategory: [a, b]\n---\n\n![Image](../attachments/photo.png)\n"
             "\n> quote\n\n```yaml\n---\ntitle: test\n```\n");
     }
 
@@ -52,17 +52,18 @@ private slots:
         input.close();
 
         MarkdownFiles files;
-        const auto data = files.read(QUrl::fromLocalFile(input.fileName()));
-        QVERIFY(!data.contains("error"));
         EntryDocument doc;
-        doc.text = data.value("body").toString();
+        bool generated = false;
+        QCOMPARE(EntryStore::load(input.fileName(), doc, &generated), QString());
+        QVERIFY(generated);
+        QCOMPARE(doc.markdown().toUtf8(), source);
         doc.entry.title = "Quotes: \"hello\" # [] 🪴";
-        QCOMPARE(EntryStore::save(temp.path(), doc), QString());
+        QCOMPARE(EntryStore::save(temp.path(), doc, true), QString());
         EntryDocument loaded;
         const auto path = temp.filePath(doc.entry.fileName);
         QCOMPARE(EntryStore::load(path, loaded), QString());
         QCOMPARE(loaded.entry.title, doc.entry.title);
-        QCOMPARE(loaded.text, data["body"].toString().replace("\r\n", "\n"));
+        QCOMPARE(loaded.text, doc.text);
 
         QFile output(temp.filePath("export.markdown"));
         QCOMPARE(files.write(QUrl::fromLocalFile(output.fileName()), loaded.markdown()), QString());
@@ -118,7 +119,9 @@ private slots:
         const auto url = QUrl::fromLocalFile(temp.filePath("notes.md"));
         QCOMPARE(files.write(url, "original"), QString());
         QVERIFY(!files.write(url, QString(QChar::Null)).isEmpty());
-        QCOMPARE(files.read(url).value("body").toString(), "original");
+        QFile original(url.toLocalFile());
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), "original");
         EntryDocument doc;
         doc.text = "original";
         QCOMPARE(EntryStore::save(temp.path(), doc), QString());
@@ -184,7 +187,9 @@ private slots:
         const auto link = temp.filePath("link.md");
         QVERIFY(QFile::link(url.toLocalFile(), link));
         QVERIFY(!files.write(QUrl::fromLocalFile(link), "new").isEmpty());
-        QCOMPARE(files.read(url).value("body").toString(), "original");
+        QFile original(url.toLocalFile());
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QCOMPARE(original.readAll(), "original");
         QVERIFY(!files.write(QUrl::fromLocalFile(temp.filePath("missing/file.md")), "new").isEmpty());
         QVERIFY(!files.write(QUrl("file:relative.md"), "new").isEmpty());
         QVERIFY(!files.write(QUrl("https://example.org/note.md"), "new").isEmpty());

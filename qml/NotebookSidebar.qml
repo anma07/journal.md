@@ -12,7 +12,16 @@ Rectangle {
   signal editDate(int pageIndex)
   signal renamePage()
   signal deletePage()
-  readonly property bool menuOpen: contextMenu.visible
+  signal exportNotebook()
+  readonly property bool menuOpen: contextMenu.visible || bookMenu.visible
+
+  Controls.Menu {
+    id: bookMenu
+    Controls.MenuItem {
+      text: "Export notebook ZIP…"
+      onTriggered: sidebar.exportNotebook()
+    }
+  }
 
   Controls.Menu {
     id: contextMenu
@@ -65,6 +74,17 @@ Rectangle {
     x: Theme.unit * 2
     y: Theme.gap
     spacing: Theme.unit
+    activeFocusOnTab: true
+    TapHandler {
+      acceptedButtons: Qt.RightButton
+      onTapped: (point) => bookMenu.popup(notebookHeader, point.position.x, point.position.y)
+    }
+    Keys.onPressed: (event) => {
+      if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+        bookMenu.popup(notebookHeader, 0, notebookHeader.height)
+        event.accepted = true
+      }
+    }
     NotebookIcon { tint: sidebar.notebook.tint ?? Theme.muted }
     Text {
       text: sidebar.notebook.name ?? ""
@@ -73,6 +93,7 @@ Rectangle {
       elide: Text.ElideRight
       font.family: Theme.serif
       font.pixelSize: Theme.title
+      font.underline: notebookHeader.activeFocus
       color: Theme.ink
     }
   }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=journal.md
+GenericName=Journal
+Comment=Write a personal journal in local Markdown notebooks
+Exec=journal
+Icon=io.github.anma07.journal
+Terminal=false
+Categories=Office;
+Keywords=diary;notes;writing;markdown;notebook;

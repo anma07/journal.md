@@ -4,7 +4,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
-#include <QStringDecoder>
 
 QUrl MarkdownFiles::notebookImage(const QUrl &base, const QUrl &path) const
 {
@@ -21,25 +20,6 @@ QUrl MarkdownFiles::notebookImage(const QUrl &base, const QUrl &path) const
     if (root.isEmpty() || !canonical.startsWith(root + "/") || !file.isFile())
         return {};
     return QUrl::fromLocalFile(canonical);
-}
-
-QVariantMap MarkdownFiles::read(const QUrl &url) const
-{
-    QFile file(url.toLocalFile());
-    if (!url.isLocalFile() || !QFileInfo(file).isAbsolute() || !QFileInfo(file).isFile())
-        return {{"error", "Choose a local Markdown file."}};
-    if (!file.open(QIODevice::ReadOnly))
-        return {{"error", file.errorString()}};
-
-    const auto bytes = file.readAll();
-    if (file.error() != QFileDevice::NoError)
-        return {{"error", file.errorString()}};
-    if (!bytes.isValidUtf8() || bytes.contains('\0'))
-        return {{"error", "The file must contain UTF-8 text."}};
-
-    QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::ConvertInitialBom);
-    const QString body = decode(bytes);
-    return {{"title", QFileInfo(file).completeBaseName()}, {"body", body}};
 }
 
 QString MarkdownFiles::write(const QUrl &url, const QString &text) const

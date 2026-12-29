@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(Journal LANGUAGES CXX)
 
+include(GNUInstallDirs)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick)
 find_package(LibArchive REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -9,6 +10,12 @@ pkg_check_modules(Cmark REQUIRED IMPORTED_TARGET libcmark)
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(journal src/main.cpp)
+set(journal_id io.github.anma07.journal)
+qt_add_resources(journal artwork
+    PREFIX "/"
+    BASE packaging
+    FILES packaging/${journal_id}.svg
+)
 target_compile_features(journal PRIVATE cxx_std_20)
 set_target_properties(journal PROPERTIES CXX_EXTENSIONS OFF)
 target_link_libraries(journal PRIVATE Qt6::Quick PkgConfig::Yaml PkgConfig::Cmark LibArchive::LibArchive)
@@ -22,7 +29,6 @@ set(journal_qml_files
     qml/MonthPicker.qml
     qml/EntryDateDialog.qml
     qml/NotebookSidebar.qml
-    qml/MarkdownPreview.qml
     qml/Theme.qml
     qml/NotebookIcon.qml
 )
@@ -44,6 +50,19 @@ qt_add_qml_module(journal
     URI Journal
     QML_FILES ${journal_qml_files}
 )
+
+install(TARGETS journal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES packaging/${journal_id}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/${journal_id}.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+    install(FILES packaging/${journal_id}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${journal_id})
+
+    option(JOURNAL_APPIMAGE "Bundle dependencies for the AppImage staging directory" OFF)
+    if(JOURNAL_APPIMAGE)
+        include(packaging/AppImage.cmake)
+    endif()
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

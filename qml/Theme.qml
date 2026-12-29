@@ -19,4 +19,8 @@ QtObject {
   readonly property int title: 22
   readonly property int unit: 8
   readonly property int gap: 3 * unit
+
+  function columnWidth(windowWidth: real): int {
+    return Math.round(Math.max(640, Math.min(800, windowWidth * 0.6)))
+  }
 }

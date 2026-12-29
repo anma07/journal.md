@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.anma07.journal</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>journal.md</name>
+  <summary>Keep a personal journal in local Markdown notebooks</summary>
+  <developer id="io.github.anma07">
+    <name>Avani Mandlik</name>
+  </developer>
+  <description>
+    <p>Write daily entries, collect field notes or keep a separate notebook for
+    each trip. See Markdown formatting and photos as you write, then find a page
+    by searching for a phrase or choosing a date on the calendar.</p>
+    <p>Each notebook lives in a folder on your computer. You can read the files
+    with any text editor and move the whole notebook, including its images,
+    using a ZIP archive. No account or internet connection is required.</p>
+  </description>
+  <launchable type="desktop-id">io.github.anma07.journal.desktop</launchable>
+  <url type="homepage">https://github.com/anma07/journal.md</url>
+  <url type="bugtracker">https://github.com/anma07/journal.md/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Writing an entry with the notebook sidebar open</caption>
+      <image>https://raw.githubusercontent.com/anma07/journal.md/main/docs/journal.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+</component>
