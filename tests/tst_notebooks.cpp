@@ -1,5 +1,7 @@
 #include "core/JournalController.h"
 #include "storage/NotebookStore.h"
+#include "storage/EntryStore.h"
+#include "storage/NotebookArchive.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -107,6 +109,79 @@ private slots:
         QVERIFY(!offline.notebooks()->index(0).data(NotebookModel::Available).toBool());
         QVERIFY(!offline.openNotebook(location).isEmpty());
         QCOMPARE(offline.openNotebook(QUrl::fromLocalFile(temp.filePath("Moved"))), QString());
+    }
+
+    void zipRoundTrip()
+    {
+        JournalController controller;
+        QSignalSpy opened(&controller, &JournalController::opened);
+        QCOMPARE(controller.createNotebook(root, "Travel", Qt::green), QString());
+        const auto location = opened.first().first().toUrl();
+        const QDir book(location.toLocalFile());
+        const auto zip = QUrl::fromLocalFile(temp.filePath("Travel.zip"));
+        EntryDocument entry;
+        entry.entry.title = "Day one";
+        entry.text = "![Sun](../attachments/sun.png)\n";
+        QCOMPARE(EntryStore::save(book.filePath("entries"), entry), QString());
+        QVERIFY(book.mkdir(".trash"));
+        EntryDocument deleted;
+        deleted.entry.title = "Day zero";
+        QCOMPARE(EntryStore::save(book.filePath(".trash"), deleted), QString());
+        QFile image(book.filePath("attachments/sun.png"));
+        QVERIFY(image.open(QIODevice::WriteOnly));
+        const QByteArray pixels(90000, char(0xff));
+        QCOMPARE(image.write(pixels), pixels.size());
+        image.close();
+        QFile plain(book.filePath("entries/Café.markdown"));
+        QVERIFY(plain.open(QIODevice::WriteOnly));
+        const QByteArray body = "# Morning\r\n🌱\r\n";
+        QCOMPARE(plain.write(body), body.size());
+        plain.close();
+        QVERIFY(!controller.exportNotebook(location, QUrl::fromLocalFile(book.filePath("test.zip"))).isEmpty());
+        QCOMPARE(controller.exportNotebook(location, zip), QString());
+        QCOMPARE(controller.importNotebook(zip), QString());
+        QCOMPARE(opened.size(), 2);
+        const QDir restored(opened.last().first().toUrl().toLocalFile());
+        QCOMPARE(restored.dirName(), "Travel (2)");
+        EntryDocument loaded;
+        QCOMPARE(EntryStore::load(restored.filePath("entries/" + entry.entry.fileName), loaded), QString());
+        QCOMPARE(loaded.original, entry.original);
+        QCOMPARE(EntryStore::load(restored.filePath(".trash/" + deleted.entry.fileName), loaded), QString());
+        QCOMPARE(loaded.original, deleted.original);
+        QCOMPARE(EntryStore::load(restored.filePath("entries/Café.markdown"), loaded), QString());
+        QCOMPARE(loaded.entry.journalDate, QDate::currentDate());
+        QCOMPARE(loaded.entry.title, "Café");
+        QCOMPARE(loaded.markdown().toUtf8(), body);
+        QVERIFY(plain.open(QIODevice::ReadOnly));
+        QCOMPARE(plain.readAll(), body);
+        QFile restoredImage(restored.filePath("attachments/sun.png"));
+        QVERIFY(restoredImage.open(QIODevice::ReadOnly));
+        QCOMPARE(restoredImage.readAll(), pixels);
+    }
+
+    void failedZipImport()
+    {
+        Notebook book;
+        QCOMPARE(NotebookStore::create(root, "Incompatible", Qt::red, book), QString());
+        const auto zip = QUrl::fromLocalFile(temp.filePath("Bad.zip"));
+        const QDir folder(book.location.toLocalFile());
+        QFile broken(folder.filePath("entries/broken.md"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("---\ntitle: [\n---\n");
+        broken.close();
+        QCOMPARE(NotebookArchive::write(book.location, zip), QString());
+        Notebook result;
+        QVERIFY(NotebookArchive::read(zip, root, result).contains("broken.md"));
+        QVERIFY(!QFileInfo::exists(temp.filePath("Bad")));
+        QVERIFY(QFile::link(broken.fileName(), folder.filePath("shortcut")));
+        QVERIFY(!NotebookArchive::write(book.location, zip).isEmpty());
+        QVERIFY(NotebookArchive::read(zip, root, result).contains("broken.md"));
+        QFile invalid(zip.toLocalFile());
+        QVERIFY(invalid.open(QIODevice::WriteOnly));
+        invalid.write("Not a ZIP");
+        invalid.close();
+        QVERIFY(!NotebookArchive::read(zip, root, result).isEmpty());
+        QVERIFY(!QFileInfo::exists(temp.filePath("Bad")));
     }
 
     void existingFolder()

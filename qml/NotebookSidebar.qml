@@ -10,14 +10,32 @@ Rectangle {
   signal selected(int pageIndex)
   signal addPage()
   signal editDate(int pageIndex)
+  signal renamePage()
+  signal deletePage()
   readonly property bool menuOpen: contextMenu.visible
 
   Controls.Menu {
     id: contextMenu
     property int targetRow
+    function openTarget(): bool {
+      return targetRow === sidebar.current || sidebar.pages.selectPage(targetRow)
+    }
+    Controls.MenuItem {
+      text: "Rename"
+      onTriggered: if (contextMenu.openTarget()) sidebar.renamePage()
+    }
+    Controls.MenuItem {
+      text: "Duplicate"
+      onTriggered: if (contextMenu.openTarget()) sidebar.pages.duplicateCurrent()
+    }
     Controls.MenuItem {
       text: "Edit date…"
       onTriggered: sidebar.editDate(contextMenu.targetRow)
+    }
+    Controls.MenuSeparator {}
+    Controls.MenuItem {
+      text: "Delete…"
+      onTriggered: if (contextMenu.openTarget()) sidebar.deletePage()
     }
   }
   color: Theme.rule
@@ -60,12 +78,17 @@ Rectangle {
   }
 
   ListView {
+    id: pageList
     anchors.fill: parent
     anchors.margins: Theme.unit * 2
     anchors.topMargin: notebookHeader.y + notebookHeader.height + Theme.gap
     clip: true
     model: sidebar.pages
-    currentIndex: sidebar.current
+    // Inserting a row can shift ListView's index even when the model stays at 0.
+    Connections {
+      target: sidebar.pages
+      function onStateChanged() { pageList.currentIndex = sidebar.pages.current }
+    }
     boundsBehavior: Flickable.StopAtBounds
     delegate: Link {
       id: row

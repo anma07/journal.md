@@ -1,5 +1,6 @@
 #include "JournalController.h"
 #include "storage/NotebookStore.h"
+#include "storage/NotebookArchive.h"
 
 #include <QDir>
 #include <QSettings>
@@ -74,6 +75,20 @@ QString JournalController::openNotebook(QUrl location)
 {
     Notebook book;
     auto error = NotebookStore::load(location, book);
+    if (error.isEmpty())
+        activate(book);
+    return error;
+}
+
+QString JournalController::exportNotebook(const QUrl &location, const QUrl &destination)
+{
+    return NotebookArchive::write(location, destination);
+}
+
+QString JournalController::importNotebook(const QUrl &source)
+{
+    Notebook book;
+    auto error = NotebookArchive::read(source, creationFolder(), book);
     if (error.isEmpty())
         activate(book);
     return error;

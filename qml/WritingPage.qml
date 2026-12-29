@@ -13,6 +13,7 @@ FocusScope {
   property bool loading: false
   readonly property bool shortcutsEnabled: !finder.visible && !dateDialog.visible && !sidebar.menuOpen
   signal back()
+  signal exportNotebook()
 
   function flush(): bool {
     EditorCommands.commitInput()
@@ -139,16 +140,6 @@ FocusScope {
     editor.select(start + offset, start + replacement.length - offset)
   }
 
-  function importFile(url: url) {
-    const data = MarkdownFiles.read(url)
-    if (data.error) {
-      failure.text = data.error
-      failure.open()
-      return
-    }
-    pageModel.newPage(data.title, data.body)
-  }
-
   function exportFile(url: url) {
     if (!pageModel.canExport(url)) {
       failure.text = "Choose a location outside the entry and trash folders."
@@ -170,7 +161,7 @@ FocusScope {
     id: importer
     title: "Import as a new page"
     nameFilters: ["Markdown (*.md *.markdown)"]
-    onAccepted: page.importFile(selectedFile)
+    onAccepted: pageModel.importPage(selectedFile)
   }
   FileDialog {
     id: exporter
@@ -309,6 +300,7 @@ FocusScope {
       Controls.MenuItem { text: "Restore page…"; enabled: pageModel.deleted.length > 0; onTriggered: trash.open() }
       Controls.MenuItem { text: "Import Markdown…    Ctrl+O"; onTriggered: importer.open() }
       Controls.MenuItem { text: "Export Markdown…    Ctrl+Shift+S"; onTriggered: exporter.open() }
+      Controls.MenuItem { text: "Export notebook ZIP…"; onTriggered: page.exportNotebook() }
       Controls.MenuSeparator {}
       Controls.MenuItem { text: "Insert image…"; enabled: !page.reading; onTriggered: picker.open() }
       Controls.MenuItem {
@@ -361,6 +353,15 @@ FocusScope {
     current: pageModel.current
     onSelected: (index) => pageModel.selectPage(index)
     onEditDate: (index) => dateDialog.show(index)
+    onRenamePage: {
+      page.reading = false
+      if (page.compact)
+        page.sidebarOpen = false
+      scroll.contentY = 0
+      heading.forceActiveFocus()
+      heading.selectAll()
+    }
+    onDeletePage: confirmDelete.open()
     onAddPage: pageModel.newPage("", "")
   }
 

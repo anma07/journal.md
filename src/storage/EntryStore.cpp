@@ -29,13 +29,14 @@ struct Scalar {
 struct Header {
     Entry entry;
     qsizetype bodyStart = 0;
+    Scalar id;
     Scalar title;
     Scalar date;
     qsizetype closingDelimiter = 0;
 };
 
 // Preserve the original YAML, including comments and unknown fields. Only the
-// single-line title or journal date may be replaced, never a nested or aliased node.
+// scalar fields being edited are replaced. Copies also need a new ID.
 bool readFields(yaml_document_t &yaml, Header &doc)
 {
     const auto root = yaml_document_get_root_node(&yaml);
@@ -69,6 +70,8 @@ bool readFields(yaml_document_t &yaml, Header &doc)
             }
         } else if (name == "id") {
             doc.entry.id = QUuid(scalar(value));
+            doc.id.start = value->start_mark.index;
+            doc.id.length = value->end_mark.index - value->start_mark.index;
         } else {
             doc.entry.created = QDateTime::fromString(scalar(value), Qt::ISODateWithMs);
         }
@@ -126,7 +129,7 @@ QString parseHeader(const QByteArray &bytes, Header &doc)
 
     // LibYAML marks count code points. Convert to byte offsets for exact edits.
     const auto chars = QString::fromUtf8(header).toStdU32String();
-    for (auto *field : {&doc.title, &doc.date}) {
+    for (auto *field : {&doc.id, &doc.title, &doc.date}) {
         if (field->start < 0)
             continue;
         if (size_t(field->start + field->length) > chars.size())
@@ -136,6 +139,19 @@ QString parseHeader(const QByteArray &bytes, Header &doc)
         field->start = start + QString::fromUcs4(chars.data(), field->start).toUtf8().size();
     }
     return {};
+}
+
+QByteArray newHeader(Entry &entry)
+{
+    entry.id = QUuid::createUuid();
+    entry.created = QDateTime::currentDateTimeUtc();
+    entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
+    QByteArray bytes = "---\nid: " + quoted(entry.id.toString(QUuid::WithoutBraces))
+        + "\ntitle: " + quoted(entry.title) + "\ncreated: "
+        + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n";
+    if (entry.journalDate.isValid())
+        bytes += "journal_date: " + quoted(entry.journalDate.toString(Qt::ISODate)) + "\n";
+    return bytes + "---\n";
 }
 
 QString normalized(QString text)
@@ -186,7 +202,7 @@ QString EntryDocument::markdown() const
     return edited;
 }
 
-QString EntryStore::load(const QString &path, EntryDocument &document)
+QString EntryStore::load(const QString &path, EntryDocument &document, bool *generateMissing)
 {
     QFile file(path);
     const QFileInfo info(file);
@@ -198,6 +214,17 @@ QString EntryStore::load(const QString &path, EntryDocument &document)
     doc.original = file.readAll();
     if (file.error() != QFileDevice::NoError)
         return file.errorString();
+    if (generateMissing) {
+        auto first = doc.original.left(doc.original.indexOf('\n'));
+        if (first.startsWith("\xef\xbb\xbf"))
+            first.remove(0, 3);
+        *generateMissing = first.trimmed() != "---";
+        if (*generateMissing) {
+            doc.entry.title = info.completeBaseName();
+            doc.entry.journalDate = QDate::currentDate();
+            doc.original.prepend(newHeader(doc.entry));
+        }
+    }
     Header header;
     if (auto error = parseHeader(doc.original, header); !error.isEmpty())
         return error;
@@ -209,7 +236,7 @@ QString EntryStore::load(const QString &path, EntryDocument &document)
     return {};
 }
 
-QString EntryStore::save(const QString &folder, EntryDocument &document)
+QString EntryStore::save(const QString &folder, EntryDocument &document, bool asCopy)
 {
     if (!safeFolder(folder))
         return "Entry folder unavailable.";
@@ -219,15 +246,7 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
     auto entry = document.entry;
     QByteArray bytes;
     if (document.original.isEmpty()) {
-        entry.id = QUuid::createUuid();
-        entry.created = QDateTime::currentDateTimeUtc();
-        entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
-        bytes = "---\nid: " + quoted(entry.id.toString(QUuid::WithoutBraces))
-            + "\ntitle: " + quoted(entry.title) + "\ncreated: "
-            + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n";
-        if (entry.journalDate.isValid())
-            bytes += "journal_date: " + quoted(entry.journalDate.toString(Qt::ISODate)) + "\n";
-        bytes += "---\n" + document.text.toUtf8();
+        bytes = newHeader(entry) + document.text.toUtf8();
     } else {
         Header old;
         if (auto error = parseHeader(document.original, old); !error.isEmpty())
@@ -260,6 +279,16 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
         }
     }
 
+    if (asCopy && !document.original.isEmpty()) {
+        Header copy;
+        if (auto error = parseHeader(bytes, copy); !error.isEmpty())
+            return error;
+        if (bytes.at(copy.id.start) == '&' || bytes.at(copy.id.start) == '!')
+            return "Cannot safely copy an entry with an anchored or tagged ID.";
+        entry.id = QUuid::createUuid();
+        entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
+        bytes.replace(copy.id.start, copy.id.length, quoted(entry.id.toString(QUuid::WithoutBraces)));
+    }
     Header check;
     if (auto error = parseHeader(bytes, check); !error.isEmpty())
         return error;
@@ -276,7 +305,7 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
         return file.errorString();
-    if (auto error = checkOriginal(path, document.original); !error.isEmpty())
+    if (auto error = checkOriginal(path, asCopy ? QByteArray() : document.original); !error.isEmpty())
         return error;
     if (!file.commit())
         return file.errorString();

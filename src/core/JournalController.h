@@ -16,6 +16,8 @@ public:
     Q_INVOKABLE QString displayFolder(const QUrl &folder) const;
     Q_INVOKABLE QString createNotebook(QUrl parentFolder, QString name, QColor tint);
     Q_INVOKABLE QString openNotebook(QUrl location);
+    Q_INVOKABLE QString exportNotebook(const QUrl &location, const QUrl &destination);
+    Q_INVOKABLE QString importNotebook(const QUrl &source);
     Q_INVOKABLE QString editNotebook(QUrl location, QString name, QColor tint);
 
 signals:

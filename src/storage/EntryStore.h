@@ -28,7 +28,8 @@ struct EntryDocument {
 };
 
 namespace EntryStore {
-QString load(const QString &path, EntryDocument &document);
-QString save(const QString &folder, EntryDocument &document);
+// Only import may generate missing front matter. Normal loads remain strict.
+QString load(const QString &path, EntryDocument &document, bool *generateMissing = nullptr);
+QString save(const QString &folder, EntryDocument &document, bool asCopy = false);
 QString move(const QString &from, const QString &to, const EntryDocument &document);
 }

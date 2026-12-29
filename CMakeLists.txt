@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(Journal LANGUAGES CXX)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick)
+find_package(LibArchive REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(Yaml REQUIRED IMPORTED_TARGET yaml-0.1)
 pkg_check_modules(Cmark REQUIRED IMPORTED_TARGET libcmark)
@@ -10,7 +11,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 qt_add_executable(journal src/main.cpp)
 target_compile_features(journal PRIVATE cxx_std_20)
 set_target_properties(journal PROPERTIES CXX_EXTENSIONS OFF)
-target_link_libraries(journal PRIVATE Qt6::Quick PkgConfig::Yaml PkgConfig::Cmark)
+target_link_libraries(journal PRIVATE Qt6::Quick PkgConfig::Yaml PkgConfig::Cmark LibArchive::LibArchive)
 target_include_directories(journal PRIVATE src src/core src/models src/editor)
 
 set(journal_qml_files
@@ -39,6 +40,7 @@ qt_add_qml_module(journal
         src/core/JournalController.h src/core/JournalController.cpp src/core/Notebook.h
         src/models/NotebookModel.h src/models/NotebookModel.cpp
         src/storage/NotebookStore.h src/storage/NotebookStore.cpp
+        src/storage/NotebookArchive.h src/storage/NotebookArchive.cpp
     URI Journal
     QML_FILES ${journal_qml_files}
 )
@@ -58,7 +60,10 @@ if(BUILD_TESTING)
         src/core/JournalController.cpp
         src/models/NotebookModel.cpp
         src/storage/NotebookStore.cpp
+        src/storage/NotebookArchive.cpp
+        src/storage/EntryStore.cpp
     )
+    target_link_libraries(tst_notebooks PRIVATE LibArchive::LibArchive PkgConfig::Yaml)
     journal_test(entries src/models/EntryModel.cpp src/storage/EntryStore.cpp)
     target_link_libraries(tst_entries PRIVATE PkgConfig::Yaml)
     journal_test(markdown src/MarkdownFiles.cpp src/storage/EntryStore.cpp)

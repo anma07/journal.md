@@ -50,6 +50,23 @@ Window {
   }
 
   MessageDialog { id: failure; title: "Notebook error" }
+  FileDialog {
+    id: importZip
+    title: "Import notebook ZIP"
+    nameFilters: ["Notebook ZIP (*.zip *.ZIP)"]
+    onAccepted: root.report(journal.importNotebook(selectedFile))
+  }
+  FileDialog {
+    id: exportZip
+    title: "Export notebook including attachments and trash"
+    nameFilters: ["Notebook ZIP (*.zip)"]
+    fileMode: FileDialog.SaveFile
+    defaultSuffix: "zip"
+    onAccepted: {
+      if (writer.item && (writer.item as WritingPage).flush())
+        root.report(journal.exportNotebook(root.opened.location, selectedFile))
+    }
+  }
   FolderDialog {
     id: openFolder
     title: "Open a folder containing notebook.json"
@@ -181,6 +198,7 @@ Window {
     focus: active
     sourceComponent: WritingPage {
       notebook: root.opened ?? {}
+      onExportNotebook: exportZip.open()
       onBack: {
         root.opened = null
         library.forceActiveFocus(Qt.TabFocusReason)
@@ -218,15 +236,18 @@ Window {
       Text {
         anchors.verticalCenter: parent.verticalCenter
         text: root.title
+        visible: page.width >= implicitWidth + actions.width + Theme.unit
         color: Theme.muted
         font.family: Theme.mono
         font.pixelSize: 16
       }
       Row {
+        id: actions
         anchors.right: parent.right
         spacing: Theme.unit
         Link { text: Theme.dark ? "Light" : "Dark"; onClicked: Theme.dark = !Theme.dark }
         Link { text: "Open…"; onClicked: openFolder.open() }
+        Link { text: "Import ZIP…"; onClicked: importZip.open() }
         Link { text: "+ New"; onClicked: details.createNew() }
       }
     }

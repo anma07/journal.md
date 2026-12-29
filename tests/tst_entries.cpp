@@ -47,6 +47,57 @@ private slots:
         QCOMPARE(reopened.deleted().size(), 0);
     }
 
+    void importAndDuplicate()
+    {
+        EntryModel pages;
+        pages.openNotebook(root);
+        const auto url = QUrl::fromLocalFile(temp.filePath("Morning walk.md"));
+        QFile file(url.toLocalFile());
+        const QByteArray plain = "Fresh air\r\n![Tree](../attachments/tree.png)\r\n";
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(plain), plain.size());
+        file.close();
+        QVERIFY(pages.importPage(url));
+        QCOMPARE(pages.rowCount(), 1);
+        QCOMPARE(pages.title(), "Morning walk");
+        QCOMPARE(pages.pageDate(0), QDate::currentDate().toString(Qt::ISODate));
+        QCOMPARE(pages.markdown().toUtf8(), plain);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), plain);
+        file.close();
+
+        const QByteArray header = "---\ntitle: 'Old 🪴'\ncustom: [one, two] # keep\n"
+            "id: 5016b384-a9cf-4f7a-ac24-8c0e253542ed\n"
+            "created: 2024-01-01T12:00:00Z\njournal_date: 2020-02-29\n---\n";
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(header + plain), header.size() + plain.size());
+        file.close();
+        QVERIFY(pages.importPage(url));
+        QCOMPARE(pages.title(), "Old 🪴");
+        QCOMPARE(pages.markdown().toUtf8(), plain);
+        pages.edit("Renamed", "Edited");
+        QVERIFY(pages.duplicateCurrent());
+        QCOMPARE(pages.rowCount(), 3);
+        QCOMPARE(pages.title(), "Renamed (copy)");
+        QCOMPARE(pages.pageDate(pages.current()), "2020-02-29");
+        QCOMPARE(pages.body(), "Edited");
+        QSet<QUuid> ids;
+        for (const auto &name : QDir(folder).entryList({"*.md"})) {
+            EntryDocument doc;
+            QCOMPARE(EntryStore::load(folder + "/" + name, doc), QString());
+            ids.insert(doc.entry.id);
+            if (doc.entry.title.startsWith("Renamed"))
+                QVERIFY(doc.original.contains("custom: [one, two] # keep"));
+        }
+        QCOMPARE(ids.size(), 3);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("---\nbroken: [\n---\n");
+        file.close();
+        QVERIFY(!pages.importPage(url));
+        QCOMPARE(pages.rowCount(), 3);
+        QCOMPARE(pages.title(), "Renamed (copy)");
+    }
+
     void firstPage()
     {
         EntryModel pages;

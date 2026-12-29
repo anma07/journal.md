@@ -10,16 +10,25 @@ This is a personal experiment in AI-assisted development. The library manages po
 - **Edit** changes the display name and colour. The folder stays in place.
 - journal.md reopens the last notebook on startup. If it’s unavailable, the library opens instead. Recent locations are stored locally with QSettings. Open the folder again after moving it.
 
+## Notebook ZIPs
+
+- **Menu → Export notebook ZIP…** saves pending edits and writes an ordinary, unencrypted ZIP outside the notebook. It contains the entire folder, including attachments, hidden files and **deleted pages in `.trash/`**.
+- **Import ZIP…** in the library accepts a version 1 notebook at the ZIP root or inside a single enclosing folder. It requires `notebook.json`, `entries/` and `attachments/`. The app validates a temporary copy before opening it.
+- Imports use your notebook creation folder. The folder name comes from the ZIP filename, with a number added if necessary. Existing notebooks and the source ZIP stay untouched.
+- ZIPs are limited to 10,000 items and 2 GiB uncompressed, with a 32 MiB limit per Markdown or notebook configuration file. Encrypted archives, symbolic links, unsafe paths and malformed entry metadata are rejected.
+
 ## Journal entries
 
 An empty notebook opens with one **Untitled** draft in the sidebar. Opening it creates no file. Start typing or choose **New page** (Ctrl+N) to use that draft. Each page is a UTF-8 Markdown file in `entries/` with YAML front matter containing a UUID, a single-line title and an ISO 8601 creation timestamp. Changing the title leaves the filename and creation date intact.
 
-- Right-click a page in the sidebar and choose **Edit date…** or press Ctrl+D for the open page. Pick a calendar day or type YYYY-MM-DD. Backdating sets the optional YAML field `journal_date` and leaves the creation timestamp unchanged.
+- Right-click a page in the sidebar or press Shift+F10 on a focused row to rename, duplicate, date or delete it. **Rename** selects the title for editing. **Duplicate** gives the copy a new ID and preserves its date, custom metadata and image links.
+- Choose **Edit date…** or press Ctrl+D for the open page. Pick a calendar day or type YYYY-MM-DD. Backdating sets the optional YAML field `journal_date` and leaves the creation timestamp unchanged.
 - Ctrl+S saves. The editor also saves after 1.5 seconds of inactivity, when switching pages, and on exit.
 - **Delete page** moves the file into the notebook’s `.trash/` directory. Choose **Restore page** and select an entry to recover it. Attachments are left alone.
 - If the file changes externally, saving stops and keeps your draft open. **Save as new page** copies the current title and body into a new entry. You can also export the body elsewhere before discarding edits.
-- **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Existing links in imported or exported Markdown are left as written.
-- Files without supported front matter are reported and left untouched. Reopen the notebook to rescan after external edits.
+- **Import Markdown** copies a file into a new page with a fresh ID. Ctrl+Shift+S exports the Markdown body. Existing links in imported or exported Markdown are left as written.
+- Both Markdown and ZIP imports give plain UTF-8 Markdown files a title from the filename, today’s local date and a new ID. Existing journal.md front matter is validated. A leading `---` is treated as the start of a metadata header.
+- Opening a folder directly leaves files without supported front matter untouched and reports them. Reopen the notebook to rescan after external edits.
 
 ## Writing in Markdown
 
@@ -58,7 +67,7 @@ Each inserted image gets a unique filename under `attachments/`. The entry uses 
 ## Build and run
 
 Use a C++20 compiler, CMake 3.21 or newer, and Qt 6.5 or newer with Qt Quick
-and QML development files and runtime modules, pkg-config, and development files for LibYAML (`yaml-0.1`) and CommonMark (`libcmark`). These commands use Ninja.
+and QML development files and runtime modules, pkg-config, and development files for libarchive, LibYAML (`yaml-0.1`) and CommonMark (`libcmark`). These commands use Ninja.
 
 ```sh
 cmake -S . -B build -G Ninja

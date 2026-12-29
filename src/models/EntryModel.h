@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE bool setPageDate(int row, const QString &isoDate);
     Q_INVOKABLE bool selectPage(int row);
     Q_INVOKABLE bool newPage(QString title, QString body);
+    Q_INVOKABLE bool importPage(const QUrl &source);
+    Q_INVOKABLE bool duplicateCurrent();
     Q_INVOKABLE void edit(QString title, QString body);
     Q_INVOKABLE bool save();
     Q_INVOKABLE void saveCopy();
@@ -52,6 +54,7 @@ signals:
     void problem(QString message);
 
 private:
+    bool addCopy(EntryDocument copy);
     void updateRow(int row, const Entry &entry);
     void refresh(QString preferred = {});
     bool fail(QString message);

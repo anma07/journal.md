@@ -307,6 +307,40 @@ void EntryModel::saveCopy()
     refresh(copy.entry.fileName);
 }
 
+bool EntryModel::addCopy(EntryDocument copy)
+{
+    if (auto error = EntryStore::save(m_folder, copy, true); !error.isEmpty())
+        return fail(error);
+    refresh(copy.entry.fileName);
+    return true;
+}
+
+bool EntryModel::importPage(const QUrl &source)
+{
+    const QFileInfo file(source.toLocalFile());
+    const auto suffix = file.suffix().toLower();
+    if (!source.isLocalFile() || !file.isAbsolute() || (suffix != "md" && suffix != "markdown"))
+        return fail("Choose a local Markdown file.");
+    EntryDocument imported;
+    bool generated = false;
+    if (auto error = EntryStore::load(file.filePath(), imported, &generated); !error.isEmpty())
+        return fail(error);
+    return save() && addCopy(imported);
+}
+
+bool EntryModel::duplicateCurrent()
+{
+    if (m_current < 0)
+        return false;
+    if (m_doc.original.isEmpty())
+        m_dirty = true;
+    if (!save())
+        return false;
+    auto copy = m_doc;
+    copy.entry.title = (copy.entry.title.trimmed().isEmpty() ? QString("Untitled") : title()) + " (copy)";
+    return addCopy(copy);
+}
+
 void EntryModel::removeCurrent()
 {
     if (!save() || m_current < 0 || m_doc.original.isEmpty())
