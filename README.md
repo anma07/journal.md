@@ -5,7 +5,7 @@ This is a personal experiment in AI-assisted development. The library manages po
 
 ## Notebooks
 
-- **New** creates a named subfolder inside the parent folder you select. It never adopts an existing directory.
+- **New** creates a named notebook under `journal.md` in your system Documents folder by default. Use **Change…** to choose a different parent folder. The app remembers it on this device after successful creation. Opening or editing a notebook leaves that preference unchanged.
 - **Open** expects a notebook folder with a version 1 `notebook.json`, `entries/` and `attachments/`.
 - **Edit** changes the display name and colour. The folder stays in place.
 - Recent locations are stored locally with QSettings. Open the folder again after moving it.

@@ -24,7 +24,7 @@ Window {
   palette.highlightedText: Theme.ink
 
   Shortcut { sequence: "Ctrl+Shift+L"; onActivated: Theme.dark = !Theme.dark }
-  Shortcut { sequence: "Ctrl+N"; enabled: !root.opened && !details.visible; onActivated: parentFolder.open() }
+  Shortcut { sequence: "Ctrl+N"; enabled: !root.opened && !details.visible; onActivated: details.createNew() }
   Shortcut { sequence: "Ctrl+O"; enabled: !root.opened && !details.visible; onActivated: openFolder.open() }
 
   property var opened: null
@@ -38,7 +38,7 @@ Window {
     onOpened: (location, id, name, tint) => {
       root.opened = { name, tint, location }
     }
-    onSettingsFailed: root.report("Notebook opened, but the recent list could not be saved.")
+    onSettingsFailed: root.report("Notebook opened, but the library preferences could not be saved.")
   }
 
   function report(message: string) {
@@ -57,7 +57,11 @@ Window {
   FolderDialog {
     id: parentFolder
     title: "Choose where to create a new notebook folder"
-    onAccepted: details.show(selectedFolder, "", "#c45c43")
+    onAccepted: {
+      details.location = selectedFolder
+      problem.text = ""
+      field.forceActiveFocus()
+    }
   }
 
   Controls.Dialog {
@@ -69,6 +73,10 @@ Window {
     width: Math.min(400, root.width - Theme.gap)
     modal: true
     title: creating ? "New notebook" : "Edit notebook"
+
+    function createNew() {
+      show(journal.creationFolder(), "", "#c45c43")
+    }
 
     function show(folder: url, name: string, color: color) {
       creating = !name
@@ -100,11 +108,30 @@ Window {
         Accessible.name: placeholderText
         onAccepted: details.submit()
       }
-      Controls.Label {
+      Item {
         width: parent.width
-        elide: Text.ElideMiddle
-        textFormat: Text.PlainText
-        text: (details.creating ? "Create in " : "Folder stays at ") + details.location
+        height: change.visible ? change.implicitHeight : pathLabel.implicitHeight
+        Controls.Label {
+          id: pathLabel
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - (change.visible ? change.width + Theme.unit : 0)
+          elide: Text.ElideMiddle
+          textFormat: Text.PlainText
+          text: (details.creating ? "Create in " : "Folder stays at ") + journal.displayFolder(details.location)
+          Controls.ToolTip.visible: truncated && hover.hovered
+          Controls.ToolTip.text: text
+          HoverHandler { id: hover }
+        }
+        Controls.Button {
+          id: change
+          anchors.right: parent.right
+          visible: details.creating
+          text: "Change…"
+          onClicked: {
+            parentFolder.currentFolder = details.location
+            parentFolder.open()
+          }
+        }
       }
       Row {
         spacing: Theme.unit
@@ -199,7 +226,7 @@ Window {
         spacing: Theme.unit
         Link { text: Theme.dark ? "Light" : "Dark"; onClicked: Theme.dark = !Theme.dark }
         Link { text: "Open…"; onClicked: openFolder.open() }
-        Link { text: "+ New"; onClicked: parentFolder.open() }
+        Link { text: "+ New"; onClicked: details.createNew() }
       }
     }
     Text {

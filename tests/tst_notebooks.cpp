@@ -23,6 +23,38 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     }
 
+    void init()
+    {
+        QSettings().clear();
+    }
+
+    void creationFolder()
+    {
+        JournalController first;
+        QCOMPARE(first.creationFolder(), NotebookStore::defaultParent());
+        QVERIFY(first.creationFolder().isLocalFile());
+
+        const auto parent = QUrl::fromLocalFile(temp.filePath("My journals"));
+        QVERIFY(QDir(temp.path()).mkdir("My journals"));
+        QCOMPARE(first.createNotebook(parent, "Pages", Qt::blue), QString());
+        JournalController reopened;
+        QCOMPARE(reopened.creationFolder(), parent);
+
+        Notebook other;
+        QCOMPARE(NotebookStore::create(root, "Elsewhere", Qt::green, other), QString());
+        QCOMPARE(reopened.openNotebook(other.location), QString());
+        QCOMPARE(reopened.editNotebook(other.location, "Renamed", Qt::red), QString());
+        QVERIFY(!reopened.createNotebook(root, "Elsewhere", Qt::blue).isEmpty());
+        QCOMPARE(reopened.creationFolder(), parent);
+
+        QVERIFY(QDir(temp.path()).rename("My journals", "Disconnected"));
+        QVERIFY(!reopened.createNotebook(parent, "Missing", Qt::red).isEmpty());
+        QVERIFY(!QDir(parent.toLocalFile()).exists());
+        QCOMPARE(reopened.creationFolder(), parent);
+        QCOMPARE(reopened.createNotebook(root, "Replacement", Qt::green), QString());
+        QCOMPARE(JournalController().creationFolder(), root);
+    }
+
     void lifecycle()
     {
         JournalController first;

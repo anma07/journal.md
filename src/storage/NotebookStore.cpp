@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QStandardPaths>
 
 namespace {
 QString configPath(const Notebook &book)
@@ -96,6 +97,14 @@ QString NotebookStore::load(const QUrl &location, Notebook &result)
     return {};
 }
 
+QUrl NotebookStore::defaultParent()
+{
+    auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (documents.isEmpty())
+        documents = QDir::homePath();
+    return QUrl::fromLocalFile(QDir(documents).filePath("journal.md"));
+}
+
 QString NotebookStore::create(const QUrl &parent, QString name, QColor tint, Notebook &result)
 {
     name = name.trimmed();
@@ -104,8 +113,12 @@ QString NotebookStore::create(const QUrl &parent, QString name, QColor tint, Not
     if (name == "." || name == ".." || name.contains('/') || name.contains('\\'))
         return "Use a folder name without path separators.";
     QDir dir(parent.toLocalFile());
-    if (!parent.isLocalFile() || !dir.isAbsolute() || !dir.exists() || dir.canonicalPath().isEmpty())
-        return "Choose an existing local parent folder.";
+    if (!parent.isLocalFile() || !dir.isAbsolute())
+        return "Choose a local notebook folder.";
+    if (!dir.exists() && parent == defaultParent() && !QDir().mkpath(dir.absolutePath()))
+        return "Cannot create the default folder. Choose another location.";
+    if (!dir.exists() || dir.canonicalPath().isEmpty())
+        return "Folder unavailable. Reconnect the drive or choose another location.";
     if (!dir.mkdir(name))
         return "Cannot create this folder. Check permissions or choose a different name.";
 

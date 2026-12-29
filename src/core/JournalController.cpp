@@ -1,9 +1,11 @@
 #include "JournalController.h"
 #include "storage/NotebookStore.h"
 
+#include <QDir>
 #include <QSettings>
 
 namespace {
+constexpr auto folderKey = "library/creationFolder";
 constexpr auto recentKey = "library/recentPaths";
 }
 
@@ -23,11 +25,28 @@ JournalController::JournalController()
     }
 }
 
-void JournalController::activate(const Notebook &book)
+QUrl JournalController::creationFolder() const
+{
+    const auto folder = QSettings().value(folderKey).toUrl();
+    return folder.isLocalFile() ? folder : NotebookStore::defaultParent();
+}
+
+QString JournalController::displayFolder(const QUrl &folder) const
+{
+    auto path = folder.toLocalFile();
+    const auto home = QDir::homePath();
+    if (path.startsWith(home + "/"))
+        path.replace(0, home.size(), "~");
+    return QDir::toNativeSeparators(path);
+}
+
+void JournalController::activate(const Notebook &book, const QUrl &createdIn)
 {
     m_books.remember(book);
     QSettings settings;
     settings.setValue(recentKey, m_books.paths());
+    if (!createdIn.isEmpty())
+        settings.setValue(folderKey, createdIn);
     settings.sync();
     emit opened(book.location, book.id.toString(), book.name, book.tint);
     if (settings.status() != QSettings::NoError)
@@ -39,7 +58,7 @@ QString JournalController::createNotebook(QUrl parentFolder, QString name, QColo
     Notebook book;
     auto error = NotebookStore::create(parentFolder, name, tint, book);
     if (error.isEmpty())
-        activate(book);
+        activate(book, parentFolder);
     return error;
 }
 

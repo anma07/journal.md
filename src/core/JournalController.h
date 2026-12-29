@@ -11,6 +11,8 @@ class JournalController : public QObject
 public:
     JournalController();
     NotebookModel *notebooks() { return &m_books; }
+    Q_INVOKABLE QUrl creationFolder() const;
+    Q_INVOKABLE QString displayFolder(const QUrl &folder) const;
     Q_INVOKABLE QString createNotebook(QUrl parentFolder, QString name, QColor tint);
     Q_INVOKABLE QString openNotebook(QUrl location);
     Q_INVOKABLE QString editNotebook(QUrl location, QString name, QColor tint);
@@ -21,5 +23,5 @@ signals:
 
 private:
     NotebookModel m_books;
-    void activate(const Notebook &book);
+    void activate(const Notebook &book, const QUrl &createdIn = {});
 };
