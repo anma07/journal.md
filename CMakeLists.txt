@@ -16,6 +16,9 @@ set(journal_qml_files
     qml/Main.qml
     qml/WritingPage.qml
     qml/FindPage.qml
+    qml/FlatButton.qml
+    qml/MonthPicker.qml
+    qml/EntryDateDialog.qml
     qml/NotebookSidebar.qml
     qml/MarkdownPreview.qml
     qml/Theme.qml

@@ -12,8 +12,9 @@ This is a personal experiment in AI-assisted development. The library manages po
 
 ## Journal entries
 
-Start typing in an empty notebook or use **New page** (Ctrl+N). Each page is a UTF-8 Markdown file in `entries/` with YAML front matter containing a UUID, a single-line title and an ISO 8601 creation timestamp. Changing the title leaves the filename and creation date intact.
+An empty notebook opens with one **Untitled** draft in the sidebar. Opening it creates no file. Start typing or choose **New page** (Ctrl+N) to use that draft. Each page is a UTF-8 Markdown file in `entries/` with YAML front matter containing a UUID, a single-line title and an ISO 8601 creation timestamp. Changing the title leaves the filename and creation date intact.
 
+- Right-click a page in the sidebar and choose **Edit date…** or press Ctrl+D for the open page. Pick a calendar day or type YYYY-MM-DD. Backdating sets the optional YAML field `journal_date` and leaves the creation timestamp unchanged.
 - Ctrl+S saves. The editor also saves after 1.5 seconds of inactivity, when switching pages, and on exit.
 - **Delete page** moves the file into the notebook’s `.trash/` directory. Choose **Restore page** and select an entry to recover it. Attachments are left alone.
 - If the file changes externally, saving stops and keeps your draft open. **Save as new page** copies the current title and body into a new entry. You can also export the body elsewhere before discarding edits.
@@ -22,12 +23,13 @@ Start typing in an empty notebook or use **New page** (Ctrl+N). Each page is a U
 
 ## Navigation and appearance
 
-Search is local to the open notebook. It checks titles and Markdown text, including the active draft. Use the arrow keys and Enter to open a result. The calendar marks days with entries, using the same local creation dates as the sidebar. Select a day to filter the results or choose **All dates** to clear the filter.
+Search is local to the open notebook. It checks titles and Markdown text, including the active draft. Use the arrow keys and Enter to open a result. The calendar marks days with entries, using the journal date shown in the sidebar. Pages without an explicit date use their local creation date. Select a day to filter the results or choose **All dates** to clear the filter.
 
 Choose **Menu → Navigate & view** in the editor. The library also has a theme switch. The light or dark preference is saved on this device.
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+D | Edit the current page’s date |
 | Ctrl+F | Search the notebook |
 | Ctrl+Shift+C | Open the calendar |
 | Ctrl+Shift+L | Switch light and dark themes |

@@ -23,9 +23,13 @@ private slots:
     {
         EntryModel pages;
         pages.openNotebook(root);
-        QCOMPARE(pages.current(), -1);
+        QCOMPARE(pages.current(), 0);
+        QCOMPARE(pages.rowCount(), 1);
+        QVERIFY(QDir(folder).entryList({"*.md"}).isEmpty());
         pages.edit("First", "# Hello\n\n**Bold**\n");
-        QTRY_COMPARE_WITH_TIMEOUT(pages.rowCount(), 1, 3500);
+        QCOMPARE(pages.index(0).data().toString(), "First");
+        QTRY_COMPARE_WITH_TIMEOUT(pages.status(), "Saved", 3500);
+        QCOMPARE(pages.rowCount(), 1);
         QCOMPARE(pages.status(), "Saved");
         QVERIFY(pages.newPage("Second", "More"));
         pages.edit("Second", "Edited");
@@ -41,6 +45,54 @@ private slots:
         QCOMPARE(reopened.rowCount(), 2);
         QCOMPARE(reopened.title(), "First");
         QCOMPARE(reopened.deleted().size(), 0);
+    }
+
+    void firstPage()
+    {
+        EntryModel pages;
+        pages.openNotebook(root);
+        QVERIFY(pages.newPage("", ""));
+        QVERIFY(pages.newPage("", ""));
+        QCOMPARE(pages.rowCount(), 1);
+        QCOMPARE(QDir(folder).entryList({"*.md"}).size(), 1);
+        pages.edit("", "First entry without a title");
+        QVERIFY(pages.newPage("", ""));
+        QCOMPARE(pages.rowCount(), 2);
+        QVERIFY(pages.selectPage(1));
+        QCOMPARE(pages.body(), "First entry without a title");
+    }
+
+    void changeDate()
+    {
+        EntryModel pages;
+        QAbstractItemModelTester tester(&pages);
+        pages.openNotebook(root);
+        QVERIFY(pages.setPageDate(0, "2020-02-29"));
+        pages.edit("Leap day", "Text");
+        QVERIFY(pages.newPage("Today", "Current"));
+        QCOMPARE(pages.current(), 0);
+        pages.edit("Today", "Pending");
+        QVERIFY(pages.setPageDate(1, "2099-11-15"));
+        QCOMPARE(pages.current(), 1);
+        QCOMPARE(pages.body(), "Pending");
+        QCOMPARE(pages.status(), "Unsaved");
+        QVERIFY(pages.setPageDate(1, "2019-04-05"));
+        QCOMPARE(pages.status(), "Saved");
+        QVERIFY(pages.setPageDate(0, "2010-01-01"));
+        QCOMPARE(pages.current(), 0);
+        QCOMPARE(pages.title(), "Today");
+        QVERIFY(!pages.setPageDate(0, "2019-02-29"));
+        QCOMPARE(pages.pageDate(0), "2019-04-05");
+        pages.openNotebook(root);
+        QCOMPARE(pages.searchEntries().first().toMap()["day"].toString(), "2019-04-05");
+        QCOMPARE(pages.body(), "Pending");
+        QCOMPARE(pages.pageDate(1), "2010-01-01");
+        QVERIFY(pages.setPageDate(0, "2001-11-07"));
+        QCOMPARE(pages.current(), 1);
+        QCOMPARE(pages.title(), "Today");
+        pages.removeCurrent();
+        pages.recover(0);
+        QCOMPARE(pages.pageDate(pages.current()), "2001-11-07");
     }
 
     void searchSnapshot()
@@ -80,6 +132,16 @@ private slots:
         QCOMPARE(EntryStore::load(path, doc), QString());
         QCOMPARE(doc.entry.title, "Again");
         QCOMPARE(doc.text, "Body\n");
+        const auto original = doc.original;
+        doc.entry.journalDate = QDate(2024, 5, 1);
+        QCOMPARE(EntryStore::save(folder, doc), QString());
+        QCOMPARE(doc.original, QByteArray(original).replace("---\r\nBody", "journal_date: \"2024-05-01\"\r\n---\r\nBody"));
+        doc.entry.title = "Updated title";
+        doc.entry.journalDate = QDate(2022, 12, 1);
+        QCOMPARE(EntryStore::save(folder, doc), QString());
+        QCOMPARE(EntryStore::load(path, doc), QString());
+        QCOMPARE(doc.entry.day(), QDate(2022, 12, 1));
+        QCOMPARE(doc.entry.title, "Updated title");
         QVERIFY(file.copy(folder + "/duplicate.md"));
         EntryModel pages;
         QSignalSpy errors(&pages, &EntryModel::problem);
@@ -174,6 +236,7 @@ private slots:
         QCOMPARE(file.write("---\nbroken"), 10);
         file.close();
         pages.edit("Conflict", "local draft");
+        QVERIFY(!pages.setPageDate(pages.current(), "2000-01-01"));
         QVERIFY(!pages.save());
         QCOMPARE(pages.rowCount(), 2);
         QVERIFY(!pages.selectPage(1));

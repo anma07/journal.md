@@ -33,6 +33,8 @@ public:
 
     Q_INVOKABLE QVariantList searchEntries() const;
     Q_INVOKABLE void openNotebook(QUrl location);
+    Q_INVOKABLE QString pageDate(int row) const;
+    Q_INVOKABLE bool setPageDate(int row, const QString &isoDate);
     Q_INVOKABLE bool selectPage(int row);
     Q_INVOKABLE bool newPage(QString title, QString body);
     Q_INVOKABLE void edit(QString title, QString body);
@@ -50,6 +52,7 @@ signals:
     void problem(QString message);
 
 private:
+    void updateRow(int row, const Entry &entry);
     void refresh(QString preferred = {});
     bool fail(QString message);
     QTimer m_timer;

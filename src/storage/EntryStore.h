@@ -8,6 +8,14 @@ struct Entry {
     QUuid id;
     QString title;
     QDateTime created;
+    QDate journalDate;
+
+    QDate day() const
+    {
+        if (journalDate.isValid())
+            return journalDate;
+        return created.isValid() ? created.toLocalTime().date() : QDate::currentDate();
+    }
 };
 
 struct EntryDocument {

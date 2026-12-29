@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
 
 Rectangle {
   id: sidebar
@@ -8,6 +9,17 @@ Rectangle {
   required property int current
   signal selected(int pageIndex)
   signal addPage()
+  signal editDate(int pageIndex)
+  readonly property bool menuOpen: contextMenu.visible
+
+  Controls.Menu {
+    id: contextMenu
+    property int targetRow
+    Controls.MenuItem {
+      text: "Edit date…"
+      onTriggered: sidebar.editDate(contextMenu.targetRow)
+    }
+  }
   color: Theme.rule
 
   component Link: Text {
@@ -70,6 +82,20 @@ Rectangle {
       font.pixelSize: 17
       font.bold: ListView.isCurrentItem
       onClicked: sidebar.selected(index)
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (point) => {
+          contextMenu.targetRow = row.index
+          contextMenu.popup(row, point.position.x, point.position.y)
+        }
+      }
+      Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier) !== 0)) {
+          contextMenu.targetRow = row.index
+          contextMenu.popup(row, 0, row.height)
+          event.accepted = true
+        }
+      }
       Rectangle {
         visible: row.ListView.isCurrentItem
         width: 3

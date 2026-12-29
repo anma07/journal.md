@@ -3,6 +3,15 @@
 #include <QSet>
 #include <QUrl>
 
+namespace {
+bool newer(const Entry &a, const Entry &b)
+{
+    if (a.day() != b.day())
+        return a.day() > b.day();
+    return a.created > b.created;
+}
+}
+
 EntryModel::EntryModel()
 {
     m_timer.setSingleShot(true);
@@ -28,7 +37,7 @@ QVariant EntryModel::data(const QModelIndex &index, int role) const
     if (role == Qt::DisplayRole)
         return entry.title;
     if (role == Qt::UserRole)
-        return entry.created.toLocalTime().toString("dd MMM yyyy");
+        return entry.day().toString("dd MMM yyyy");
     return {};
 }
 
@@ -38,7 +47,7 @@ QString EntryModel::status() const
         return "Save failed";
     if (m_dirty)
         return "Unsaved";
-    return m_current < 0 ? "New page" : "Saved";
+    return m_doc.original.isEmpty() ? "New page" : "Saved";
 }
 
 QStringList EntryModel::deleted() const
@@ -46,7 +55,7 @@ QStringList EntryModel::deleted() const
     QStringList labels;
     for (const auto &entry : m_deleted)
         labels << (entry.title.isEmpty() ? QString("Untitled") : entry.title)
-            + " [" + entry.created.toLocalTime().toString("dd MMM yyyy hh:mm") + "]";
+            + " [" + entry.day().toString("dd MMM yyyy") + "]";
     return labels;
 }
 
@@ -99,21 +108,25 @@ void EntryModel::refresh(QString preferred)
             ids.insert(doc.entry.id);
             rows.append(doc.entry);
         }
-        std::stable_sort(rows.begin(), rows.end(), [](const Entry &a, const Entry &b) {
-            return a.created > b.created;
-        });
+        std::stable_sort(rows.begin(), rows.end(), newer);
     };
     scan(m_folder, m_entries);
     scan(m_trash, m_deleted);
     m_current = -1;
     m_doc = {};
+    // Show the initial editor draft immediately, without creating a file on open.
+    const bool initialDraft = m_entries.isEmpty();
+    if (initialDraft) {
+        m_entries.append(Entry{});
+        m_current = 0;
+    }
     endResetModel();
     emit trashChanged();
     int row = 0;
     for (int i = 0; i < m_entries.size(); ++i)
         if (m_entries[i].fileName == preferred)
             row = i;
-    if (m_entries.isEmpty() || !selectPage(row)) {
+    if (initialDraft || !selectPage(row)) {
         emit loaded();
         emit stateChanged();
     }
@@ -121,10 +134,77 @@ void EntryModel::refresh(QString preferred)
         emit problem(warnings.join('\n'));
 }
 
+QString EntryModel::pageDate(int row) const
+{
+    if (row < 0 || row >= m_entries.size())
+        return {};
+    return m_entries.at(row).day().toString(Qt::ISODate);
+}
+
+bool EntryModel::setPageDate(int row, const QString &isoDate)
+{
+    const auto day = QDate::fromString(isoDate, Qt::ISODate);
+    if (!day.isValid() || day.toString(Qt::ISODate) != isoDate)
+        return fail("Choose a valid date.");
+    if (row < 0 || row >= m_entries.size())
+        return fail("This page is no longer available.");
+    if (day == m_entries.at(row).day())
+        return true;
+
+    EntryDocument changed;
+    if (row == m_current) {
+        changed = m_doc;
+    } else {
+        const auto &entry = m_entries.at(row);
+        auto error = EntryStore::load(QDir(m_folder).filePath(entry.fileName), changed);
+        if (!error.isEmpty())
+            return fail(error);
+        if (changed.entry.id != entry.id || changed.entry.day() != entry.day())
+            return fail("This entry changed externally. Reopen the notebook first.");
+    }
+    changed.entry.journalDate = day;
+    if (auto error = EntryStore::save(m_folder, changed); !error.isEmpty())
+        return fail(error);
+    if (row == m_current) {
+        m_timer.stop();
+        m_doc = changed;
+        m_dirty = m_failed = false;
+    }
+    updateRow(row, changed.entry);
+    emit stateChanged();
+    return true;
+}
+
+void EntryModel::updateRow(int row, const Entry &entry)
+{
+    m_entries[row] = entry;
+    int target = row;
+    while (target > 0 && newer(entry, m_entries.at(target - 1)))
+        --target;
+    while (target + 1 < m_entries.size() && newer(m_entries.at(target + 1), entry))
+        ++target;
+    if (target != row) {
+        beginMoveRows({}, row, row, {}, target > row ? target + 1 : target);
+        m_entries.move(row, target);
+        if (m_current == row)
+            m_current = target;
+        else if (row < m_current && m_current <= target)
+            --m_current;
+        else if (target <= m_current && m_current < row)
+            ++m_current;
+        endMoveRows();
+    }
+    emit dataChanged(index(target), index(target));
+}
+
 bool EntryModel::selectPage(int row)
 {
     if (row < 0 || row >= m_entries.size())
         return false;
+    if (row == m_current && m_doc.original.isEmpty()) {
+        emit loaded();
+        return true;
+    }
     const auto fileName = m_entries.at(row).fileName;
     if (!save())
         return false;
@@ -134,8 +214,7 @@ bool EntryModel::selectPage(int row)
         return fail(error);
     m_doc = next;
     m_current = row;
-    m_entries[row] = next.entry;
-    emit dataChanged(index(row), index(row));
+    updateRow(row, next.entry);
     emit loaded();
     emit stateChanged();
     return true;
@@ -143,6 +222,16 @@ bool EntryModel::selectPage(int row)
 
 bool EntryModel::newPage(QString title, QString body)
 {
+    if (m_current >= 0 && title.isEmpty() && body.isEmpty()
+        && m_doc.entry.title.isEmpty() && m_doc.text.isEmpty()
+        && m_doc.entry.day() == QDate::currentDate()) {
+        if (m_doc.original.isEmpty())
+            m_dirty = true;
+        if (!save())
+            return false;
+        emit loaded();
+        return true;
+    }
     if (!save())
         return false;
     EntryDocument next;
@@ -151,11 +240,18 @@ bool EntryModel::newPage(QString title, QString body)
     auto error = EntryStore::save(m_folder, next);
     if (!error.isEmpty())
         return fail(error);
-    beginInsertRows({}, 0, 0);
-    m_entries.prepend(next.entry);
-    m_current = 0;
-    m_doc = next;
-    endInsertRows();
+    if (m_current >= 0 && m_doc.original.isEmpty()) {
+        m_doc = next;
+        updateRow(m_current, next.entry);
+    } else {
+        const int row = std::lower_bound(m_entries.cbegin(), m_entries.cend(), next.entry, newer)
+            - m_entries.cbegin();
+        beginInsertRows({}, row, row);
+        m_entries.insert(row, next.entry);
+        m_current = row;
+        m_doc = next;
+        endInsertRows();
+    }
     emit loaded();
     emit stateChanged();
     return true;
@@ -189,12 +285,8 @@ bool EntryModel::save()
         return fail(error);
     }
     m_failed = m_dirty = false;
-    if (m_current < 0) {
-        beginInsertRows({}, 0, 0);
-        m_entries.prepend(m_doc.entry);
-        m_current = 0;
-        endInsertRows();
-    }
+    if (m_current >= 0)
+        updateRow(m_current, m_doc.entry);
     emit stateChanged();
     return true;
 }
@@ -203,6 +295,7 @@ void EntryModel::saveCopy()
 {
     EntryDocument copy;
     copy.entry.title = title();
+    copy.entry.journalDate = m_doc.entry.journalDate;
     copy.text = body();
     auto error = EntryStore::save(m_folder, copy);
     if (!error.isEmpty()) {
@@ -216,7 +309,7 @@ void EntryModel::saveCopy()
 
 void EntryModel::removeCurrent()
 {
-    if (!save() || m_current < 0)
+    if (!save() || m_current < 0 || m_doc.original.isEmpty())
         return;
     if (QFileInfo(m_trash).isSymLink() || (!QDir(m_trash).exists() && !QDir().mkdir(m_trash))) {
         fail("Cannot create notebook trash.");
@@ -272,7 +365,7 @@ QVariantList EntryModel::searchEntries() const
         results.append(QVariantMap{
             {"row", i},
             {"title", metadata.title},
-            {"day", metadata.created.toLocalTime().date().toString(Qt::ISODate)},
+            {"day", metadata.day().toString(Qt::ISODate)},
             {"body", document.text},
             {"error", error}
         });

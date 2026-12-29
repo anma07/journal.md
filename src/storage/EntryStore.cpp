@@ -21,15 +21,21 @@ QString scalar(const yaml_node_t *node)
                              node->data.scalar.length);
 }
 
+struct Scalar {
+    qsizetype start = -1;
+    qsizetype length = 0;
+};
+
 struct Header {
     Entry entry;
     qsizetype bodyStart = 0;
-    qsizetype titleStart = -1;
-    qsizetype titleLength = 0;
+    Scalar title;
+    Scalar date;
+    qsizetype closingDelimiter = 0;
 };
 
 // Preserve the original YAML, including comments and unknown fields. Only the
-// single-line title scalar may be replaced, never a nested or aliased node.
+// single-line title or journal date may be replaced, never a nested or aliased node.
 bool readFields(yaml_document_t &yaml, Header &doc)
 {
     const auto root = yaml_document_get_root_node(&yaml);
@@ -43,24 +49,31 @@ bool readFields(yaml_document_t &yaml, Header &doc)
             return false;
         const auto name = scalar(key);
         keys.insert(name);
-        if (name != "title" && name != "id" && name != "created")
+        if (name != "title" && name != "id" && name != "created" && name != "journal_date")
             continue;
         if (value->type != YAML_SCALAR_NODE || value->start_mark.index < key->end_mark.index)
             return false;
-        if (name == "title") {
+        if (name == "title" || name == "journal_date") {
             if (key->start_mark.line != value->start_mark.line ||
                 value->start_mark.line != value->end_mark.line || key->start_mark.column != 0)
                 return false;
-            doc.titleStart = value->start_mark.index;
-            doc.titleLength = value->end_mark.index - value->start_mark.index;
-            doc.entry.title = scalar(value);
+            auto &field = name == "title" ? doc.title : doc.date;
+            field.start = value->start_mark.index;
+            field.length = value->end_mark.index - value->start_mark.index;
+            if (name == "title") {
+                doc.entry.title = scalar(value);
+            } else {
+                doc.entry.journalDate = QDate::fromString(scalar(value), Qt::ISODate);
+                if (!doc.entry.journalDate.isValid())
+                    return false;
+            }
         } else if (name == "id") {
             doc.entry.id = QUuid(scalar(value));
         } else {
             doc.entry.created = QDateTime::fromString(scalar(value), Qt::ISODateWithMs);
         }
     }
-    return !doc.entry.id.isNull() && doc.entry.created.isValid() && doc.titleStart >= 0
+    return !doc.entry.id.isNull() && doc.entry.created.isValid() && doc.title.start >= 0
         && !doc.entry.title.contains(QChar::Null) && !doc.entry.title.contains('\n')
         && !doc.entry.title.contains('\r');
 }
@@ -80,6 +93,7 @@ QString parseHeader(const QByteArray &bytes, Header &doc)
         const auto newline = bytes.indexOf('\n', end);
         const auto next = newline < 0 ? bytes.size() : newline + 1;
         if (bytes.at(end) == '-' && bytes.mid(end, next - end).trimmed() == "---") {
+            doc.closingDelimiter = end;
             doc.bodyStart = next;
             break;
         }
@@ -110,14 +124,17 @@ QString parseHeader(const QByteArray &bytes, Header &doc)
     if (!valid)
         return "Invalid or unsupported YAML metadata.";
 
-    // LibYAML marks count Unicode code points. Convert to UTF-8 byte offsets
-    // once so a title edit can splice just the scalar into the original bytes.
+    // LibYAML marks count code points. Convert to byte offsets for exact edits.
     const auto chars = QString::fromUtf8(header).toStdU32String();
-    if (size_t(doc.titleStart + doc.titleLength) > chars.size())
-        return "Invalid title position.";
-    const auto begin = chars.data() + doc.titleStart;
-    doc.titleLength = QString::fromUcs4(begin, doc.titleLength).toUtf8().size();
-    doc.titleStart = start + QString::fromUcs4(chars.data(), doc.titleStart).toUtf8().size();
+    for (auto *field : {&doc.title, &doc.date}) {
+        if (field->start < 0)
+            continue;
+        if (size_t(field->start + field->length) > chars.size())
+            return "Invalid metadata position.";
+        const auto begin = chars.data() + field->start;
+        field->length = QString::fromUcs4(begin, field->length).toUtf8().size();
+        field->start = start + QString::fromUcs4(chars.data(), field->start).toUtf8().size();
+    }
     return {};
 }
 
@@ -207,8 +224,10 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
         entry.fileName = entry.id.toString(QUuid::WithoutBraces) + ".md";
         bytes = "---\nid: " + quoted(entry.id.toString(QUuid::WithoutBraces))
             + "\ntitle: " + quoted(entry.title) + "\ncreated: "
-            + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n---\n"
-            + document.text.toUtf8();
+            + quoted(entry.created.toString(Qt::ISODateWithMs)) + "\n";
+        if (entry.journalDate.isValid())
+            bytes += "journal_date: " + quoted(entry.journalDate.toString(Qt::ISODate)) + "\n";
+        bytes += "---\n" + document.text.toUtf8();
     } else {
         Header old;
         if (auto error = parseHeader(document.original, old); !error.isEmpty())
@@ -219,13 +238,25 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
         if (!document.text.isEmpty() && !bytes.endsWith('\n'))
             bytes.append('\n');
         bytes.append(document.markdown().toUtf8());
-        if (entry.title != old.entry.title) {
-            if (bytes.at(old.titleStart) == '&' || bytes.at(old.titleStart) == '!')
-                return "Unsupported title syntax. Save a copy instead.";
-            auto replacement = quoted(entry.title);
-            if (!old.titleLength)
+        // Apply edits from the end of the header so earlier offsets stay valid.
+        if (entry.journalDate != old.entry.journalDate && old.date.start < 0) {
+            const auto newline = bytes.at(old.closingDelimiter - 2) == '\r' ? "\r\n" : "\n";
+            bytes.insert(old.closingDelimiter, "journal_date: "
+                         + quoted(entry.journalDate.toString(Qt::ISODate)) + newline);
+        }
+        const bool dateLast = old.date.start > old.title.start;
+        for (bool date : {dateLast, !dateLast}) {
+            const auto field = date ? old.date : old.title;
+            const auto value = date ? entry.journalDate.toString(Qt::ISODate) : entry.title;
+            const auto previous = date ? old.entry.journalDate.toString(Qt::ISODate) : old.entry.title;
+            if (field.start < 0 || value == previous)
+                continue;
+            if (bytes.at(field.start) == '&' || bytes.at(field.start) == '!')
+                return "Unsupported metadata syntax. Save a copy instead.";
+            auto replacement = quoted(value);
+            if (!field.length)
                 replacement.prepend(' ');
-            bytes.replace(old.titleStart, old.titleLength, replacement);
+            bytes.replace(field.start, field.length, replacement);
         }
     }
 
@@ -233,7 +264,7 @@ QString EntryStore::save(const QString &folder, EntryDocument &document)
     if (auto error = parseHeader(bytes, check); !error.isEmpty())
         return error;
     if (check.entry.title != entry.title || check.entry.id != entry.id
-        || check.entry.created != entry.created
+        || check.entry.created != entry.created || check.entry.journalDate != entry.journalDate
         || normalized(decodeBody(bytes, check.bodyStart)) != normalized(document.text))
         return "Entry did not round-trip safely. No file was written.";
     if (entry.fileName != QFileInfo(entry.fileName).fileName())

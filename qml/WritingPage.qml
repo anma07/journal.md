@@ -11,6 +11,7 @@ FocusScope {
   property bool sidebarOpen: !compact
   readonly property bool compact: width < 740
   property bool loading: false
+  readonly property bool shortcutsEnabled: !finder.visible && !dateDialog.visible && !sidebar.menuOpen
   signal back()
 
   function flush(): bool {
@@ -180,15 +181,21 @@ FocusScope {
       editor.forceActiveFocus()
   }
 
-  Shortcut { sequence: "Ctrl+E"; enabled: !finder.visible; onActivated: page.toggleMode() }
+  Shortcut { sequence: "Ctrl+E"; enabled: page.shortcutsEnabled; onActivated: page.toggleMode() }
   FindPage { id: finder; pages: pageModel }
+  EntryDateDialog { id: dateDialog; pages: pageModel }
+  Shortcut {
+    sequence: "Ctrl+D"
+    enabled: page.shortcutsEnabled && pageModel.current >= 0
+    onActivated: dateDialog.show(pageModel.current)
+  }
 
-  Shortcut { sequence: "Ctrl+F"; enabled: !finder.visible; onActivated: finder.show(false) }
-  Shortcut { sequence: "Ctrl+Shift+C"; enabled: !finder.visible; onActivated: finder.show(true) }
-  Shortcut { sequence: "F11"; enabled: !finder.visible; onActivated: page.focusedWriting = !page.focusedWriting }
+  Shortcut { sequence: "Ctrl+F"; enabled: page.shortcutsEnabled; onActivated: finder.show(false) }
+  Shortcut { sequence: "Ctrl+Shift+C"; enabled: page.shortcutsEnabled; onActivated: finder.show(true) }
+  Shortcut { sequence: "F11"; enabled: page.shortcutsEnabled; onActivated: page.focusedWriting = !page.focusedWriting }
   Shortcut {
     sequence: "Escape"
-    enabled: !finder.visible && !menu.visible && !trash.visible
+    enabled: page.shortcutsEnabled && !menu.visible && !trash.visible
     onActivated: {
       if (page.focusedWriting)
         page.focusedWriting = false
@@ -197,10 +204,10 @@ FocusScope {
     }
   }
 
-  Shortcut { sequence: "Ctrl+O"; enabled: !finder.visible; onActivated: importer.open() }
-  Shortcut { sequence: "Ctrl+S"; enabled: !finder.visible; onActivated: page.flush() }
-  Shortcut { sequence: "Ctrl+Shift+S"; enabled: !finder.visible; onActivated: exporter.open() }
-  Shortcut { sequence: "Ctrl+N"; enabled: !finder.visible; onActivated: pageModel.newPage("", "") }
+  Shortcut { sequence: "Ctrl+O"; enabled: page.shortcutsEnabled; onActivated: importer.open() }
+  Shortcut { sequence: "Ctrl+S"; enabled: page.shortcutsEnabled; onActivated: page.flush() }
+  Shortcut { sequence: "Ctrl+Shift+S"; enabled: page.shortcutsEnabled; onActivated: exporter.open() }
+  Shortcut { sequence: "Ctrl+N"; enabled: page.shortcutsEnabled; onActivated: pageModel.newPage("", "") }
   Shortcut { sequence: "Ctrl+B"; enabled: editor.activeFocus; onActivated: page.format("**") }
   Shortcut { sequence: "Ctrl+I"; enabled: editor.activeFocus; onActivated: page.format("*") }
   Shortcut { sequence: "Ctrl+1"; enabled: editor.activeFocus; onActivated: page.format("# ") }
@@ -268,6 +275,11 @@ FocusScope {
         }
       }
       Controls.MenuItem { text: "New page    Ctrl+N"; onTriggered: pageModel.newPage("", "") }
+      Controls.MenuItem {
+        text: "Edit date…    Ctrl+D"
+        enabled: pageModel.current >= 0
+        onTriggered: dateDialog.show(pageModel.current)
+      }
       Controls.MenuItem { text: "Save    Ctrl+S"; onTriggered: page.flush() }
       Controls.MenuItem { text: "Save as new page"; onTriggered: pageModel.saveCopy() }
       Controls.MenuItem {
@@ -331,6 +343,7 @@ FocusScope {
     pages: pageModel
     current: pageModel.current
     onSelected: (index) => pageModel.selectPage(index)
+    onEditDate: (index) => dateDialog.show(index)
     onAddPage: pageModel.newPage("", "")
   }
 
