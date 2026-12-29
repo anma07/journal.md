@@ -7,6 +7,27 @@ class MarkdownTests : public QObject
     Q_OBJECT
 
 private slots:
+    void notebookImages()
+    {
+        QTemporaryDir temp;
+        QDir root(temp.path());
+        QVERIFY(root.mkpath("book/entries"));
+        QVERIFY(root.mkpath("book/attachments"));
+        const auto base = QUrl::fromLocalFile(root.filePath("book/entries/"));
+        const auto file = root.filePath("book/attachments/a photo.png");
+        QVERIFY(QFile(file).open(QIODevice::WriteOnly));
+        const auto outside = root.filePath("outside.png");
+        QVERIFY(QFile(outside).open(QIODevice::WriteOnly));
+        QVERIFY(QFile::link(outside, root.filePath("book/attachments/link.png")));
+        MarkdownFiles files;
+        QCOMPARE(files.notebookImage(base, QUrl("../attachments/a%20photo.png")),
+                 QUrl::fromLocalFile(file));
+        for (const auto &path : {"../attachments/missing.png", "../attachments/link.png",
+                                 "../../outside.png", "https://example.org/image.png",
+                                 "//example.org/image.png", "file:///etc/passwd"})
+            QVERIFY(files.notebookImage(base, QUrl(path)).isEmpty());
+    }
+
     void roundTrip_data()
     {
         QTest::addColumn<QByteArray>("source");

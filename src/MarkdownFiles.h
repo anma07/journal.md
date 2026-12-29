@@ -12,6 +12,7 @@ class MarkdownFiles : public QObject
     QML_SINGLETON
 
 public:
+    Q_INVOKABLE QUrl notebookImage(const QUrl &base, const QUrl &path) const;
     Q_INVOKABLE QUrl localImage(const QUrl &base, const QUrl &path) const
     {
         const auto url = base.resolved(path);

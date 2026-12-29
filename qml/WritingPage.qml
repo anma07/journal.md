@@ -33,13 +33,15 @@ FocusScope {
       confirmation.stop()
       heading.text = title
       editor.text = pageModel.body
-      editor.cursorPosition = 0
+      // Keep a leading photo visible when reopening an entry.
+      const firstPhoto = editor.text.match(/^!\[.*\]\(.*\)[ \t]*(\n|$)/)
+      editor.cursorPosition = firstPhoto ? firstPhoto[0].length : 0
       scroll.contentY = 0
       page.loading = false
       page.reading = false
       if (page.compact && page.width > 0)
         page.sidebarOpen = false
-      if (!title && !pageModel.body)
+      if ((!title && !pageModel.body) || (firstPhoto && !firstPhoto[1]))
         heading.forceActiveFocus()
       else
         editor.forceActiveFocus()
@@ -95,31 +97,46 @@ FocusScope {
   }
 
   function format(marker: string) {
-    const source = editor.text
+    const source = live.source()
     let start = editor.selectionStart
-    const end = editor.selectionEnd
-    let replacement
-    let offset = 0
+    let end = editor.selectionEnd
     if (marker.startsWith("#")) {
-      start = source.slice(0, start).lastIndexOf("\n") + 1
-      const line = source.slice(start, end)
-      const prefix = line.match(/^#{1,6} /)?.[0] ?? ""
-      replacement = (prefix === marker ? "" : marker) + line.slice(prefix.length)
-    } else {
-      const selected = source.slice(start, end)
-      if (selected.length >= marker.length * 2 && selected.startsWith(marker)
-          && selected.endsWith(marker)) {
-        replacement = selected.slice(marker.length, -marker.length)
-      } else {
-        replacement = marker + selected + marker
-        offset = marker.length
+      const line = source.slice(0, start).lastIndexOf("\n") + 1
+      const prefix = source.slice(line, line + 7).match(/^#{1,6} /)?.[0] ?? ""
+      const replacement = prefix === marker ? "" : marker
+      EditorCommands.replace(editor.textDocument, line, line + prefix.length, replacement)
+      editor.cursorPosition = Math.max(line, end - prefix.length) + replacement.length
+      return
+    }
+
+    // A selection can include the asterisks or sit just inside them.
+    function hasStyle(inside) {
+      let count = 0
+      while (count < 3) {
+        const left = inside ? start + count : start - count - 1
+        const right = inside ? end - count - 1 : end + count
+        if (left >= right || source[left] !== "*" || source[right] !== "*")
+          break
+        ++count
       }
+      return marker === "**" ? count >= 2 : count === 1 || count === 3
+    }
+
+    const selected = source.slice(start, end)
+    let replacement = selected
+    let offset = 0
+    if (hasStyle(true)) {
+      replacement = selected.slice(marker.length, -marker.length)
+    } else if (hasStyle(false)) {
+      start -= marker.length
+      end += marker.length
+    } else {
+      replacement = marker + selected + marker
+      offset = marker.length
     }
     EditorCommands.replace(editor.textDocument, start, end, replacement)
     editor.forceActiveFocus()
     editor.select(start + offset, start + replacement.length - offset)
-    if (marker.startsWith("#"))
-      editor.cursorPosition = start + replacement.length
   }
 
   function importFile(url: url) {
@@ -389,12 +406,20 @@ FocusScope {
 
       TextEdit {
         id: editor
+        LiveMarkdown {
+          id: live
+          muted: Theme.muted
+          codeBackground: Theme.rule
+          mono: Theme.mono
+          caret: editor.activeFocus ? editor.cursorPosition : -1
+          Component.onCompleted: attach(editor.textDocument)
+          onSourceEdited: (text) => {
+            if (!page.loading)
+              pageModel.edit(heading.text, text)
+          }
+        }
         anchors.fill: parent
         visible: !page.reading
-        onTextChanged: {
-          if (!page.loading)
-            pageModel.edit(heading.text, text)
-        }
         Keys.onPressed: (event) => {
           if (event.matches(StandardKey.Paste))
             event.accepted = images.paste()
@@ -414,6 +439,39 @@ FocusScope {
             scroll.contentY = top
           else if (bottom > scroll.contentY + scroll.height)
             scroll.contentY = bottom - scroll.height
+        }
+      }
+      Repeater {
+        model: live.imageLines.length
+        delegate: Image {
+          id: photo
+          required property int index
+          readonly property var line: live.imageLines[index]
+          readonly property string path: line?.path ?? ""
+          source: path ? MarkdownFiles.notebookImage(pageModel.base, path) : ""
+          asynchronous: true
+          sourceSize.width: 1280
+          fillMode: Image.PreserveAspectFit
+          width: editor.width
+          y: line?.rect.y ?? 0
+          height: line?.rect.height ?? 0
+          visible: editor.visible && photo.status === Image.Ready && (line?.visible ?? false)
+
+          // Leave the Markdown visible until the file has decoded successfully.
+          readonly property int space: photo.status === Image.Ready && implicitWidth > 0
+            ? Math.ceil(Math.min(420, width * implicitHeight / implicitWidth)) : 0
+          function resizeLine() {
+            if (line && line.height !== space)
+              live.setImageHeight(line.position, path, space)
+          }
+          onSpaceChanged: Qt.callLater(resizeLine)
+          onLineChanged: Qt.callLater(resizeLine)
+          TapHandler {
+            onTapped: {
+              editor.forceActiveFocus()
+              editor.cursorPosition = photo.line.position
+            }
+          }
         }
       }
       ImageInput {

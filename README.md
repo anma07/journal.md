@@ -21,6 +21,12 @@ An empty notebook opens with one **Untitled** draft in the sidebar. Opening it c
 - **Import Markdown** copies a file’s text into a new page. Ctrl+Shift+S exports the Markdown body. Existing links in imported or exported Markdown are left as written.
 - Files without supported front matter are reported and left untouched. Reopen the notebook to rescan after external edits.
 
+## Writing in Markdown
+
+Headings, bold, italics, quotes, links and code are styled while you type. Move the cursor onto a line to see its Markdown markers. Moving away hides heading prefixes, emphasis markers, inline backticks and link destinations. The editor keeps the original Markdown for saving, copying and undo.
+
+Live formatting works one line at a time, with support for fenced code blocks across lines. Use Ctrl+E for the full Markdown preview.
+
 ## Navigation and appearance
 
 Search is local to the open notebook. It checks titles and Markdown text, including the active draft. Use the arrow keys and Enter to open a result. The calendar marks days with entries, using the journal date shown in the sidebar. Pages without an explicit date use their local creation date. Select a day to filter the results or choose **All dates** to clear the filter.
@@ -29,6 +35,8 @@ Choose **Menu → Navigate & view** in the editor. The library also has a theme 
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+B / Ctrl+I | Toggle bold or italic |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 | Toggle a heading level |
 | Ctrl+D | Edit the current page’s date |
 | Ctrl+F | Search the notebook |
 | Ctrl+Shift+C | Open the calendar |
@@ -41,14 +49,16 @@ Choose **Menu → Navigate & view** in the editor. The library also has a theme 
 
 ## Images
 
-In the writing area, choose **Menu → Insert image**, paste with Ctrl+V, or drop local files. PNG, JPEG, GIF, WebP and BMP files are copied unchanged. Clipboard pixels are saved as PNG. Use Ctrl+E to preview the images.
+In the writing area, choose **Menu → Insert image**, paste with Ctrl+V, or drop local files. PNG, JPEG, GIF, WebP and BMP files are copied unchanged. Clipboard pixels are saved as PNG.
+
+An image on its own line appears directly in the editor. Click it or move the cursor onto its line to edit the Markdown link. Move to another line to show the image again. The editor only loads relative links to files inside the notebook. Missing images and external links stay visible as Markdown.
 
 Each inserted image gets a unique filename under `attachments/`. The entry uses a relative link such as `![Image](../attachments/example.png)`. Move the entire notebook to keep links working. Exporting just the Markdown body does not bundle attachments. Undoing an insertion or deleting a page leaves its images in place.
 
 ## Build and run
 
 Use a C++20 compiler, CMake 3.21 or newer, and Qt 6.5 or newer with Qt Quick
-and QML development files and runtime modules, pkg-config and LibYAML development files (yaml-0.1). These commands use Ninja.
+and QML development files and runtime modules, pkg-config, and development files for LibYAML (`yaml-0.1`) and CommonMark (`libcmark`). These commands use Ninja.
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -58,7 +68,7 @@ cmake --build build
 
 ## Verification
 
-The notebook, entry, Markdown and image suites use temporary directories. The clipboard tests use Qt’s offscreen platform. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
+The notebook, entry, Markdown and image suites use temporary directories. The clipboard and live editing tests use Qt’s offscreen platform. Tests require Qt Test and can be disabled with `-DBUILD_TESTING=OFF`.
 
 ```sh
 cmake --build build --target journal_qmllint
@@ -74,6 +84,7 @@ Conflict checks compare the file with the last loaded version before replacement
 - `src/main.cpp` starts the Qt application and loads the Journal module.
 - `qml/Main.qml` defines the library and opens the writing view.
 - `src/core/` coordinates notebook actions and recent locations.
+- `src/editor/` applies live Markdown formatting to the editor’s text layout.
 - `src/models/` exposes notebooks and entries to QML.
 - `src/storage/` validates and saves portable notebook configuration and Markdown entries.
 - `CMakeLists.txt` builds one executable with embedded QML.

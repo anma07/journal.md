@@ -6,6 +6,23 @@
 #include <QSaveFile>
 #include <QStringDecoder>
 
+QUrl MarkdownFiles::notebookImage(const QUrl &base, const QUrl &path) const
+{
+    // Automatically display only relative files inside this notebook.
+    if (!base.isLocalFile() || !path.isRelative() || !path.authority().isEmpty()
+        || path.path().startsWith('/'))
+        return {};
+    QDir notebook(base.toLocalFile());
+    if (notebook.dirName() != "entries" || !notebook.cdUp())
+        return {};
+    const auto root = notebook.canonicalPath();
+    const QFileInfo file(base.resolved(path).toLocalFile());
+    const auto canonical = file.canonicalFilePath();
+    if (root.isEmpty() || !canonical.startsWith(root + "/") || !file.isFile())
+        return {};
+    return QUrl::fromLocalFile(canonical);
+}
+
 QVariantMap MarkdownFiles::read(const QUrl &url) const
 {
     QFile file(url.toLocalFile());
